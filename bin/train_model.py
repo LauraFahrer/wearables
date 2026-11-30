@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+from datetime import datetime
 
 import joblib
 import pandas as pd
@@ -231,7 +232,6 @@ def main():
     )
 
     print(f"Trained model saved to: {model_path}")
-
 
 if __name__ == "__main__":
     main()
