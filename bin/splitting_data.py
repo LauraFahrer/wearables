@@ -1,14 +1,19 @@
-# splitting data either randomly into test and train set or using the parameter
-# --group-column subject_id if multiple measurements of one person are in the dataset
-# preventing data leakage
 
 import argparse
 import csv
 import random
+import yaml
+
 from pathlib import Path
 
 
-def split_data(input_file, test_size=0.2, seed=42, group_column=None):
+def split_data(
+    input_file,
+    dataset_id,
+    test_size=0.2,
+    seed=42,
+    output=None
+):
 
     rng = random.Random(seed)
 
@@ -24,13 +29,11 @@ def split_data(input_file, test_size=0.2, seed=42, group_column=None):
     if not 0 < test_size < 1:
         raise ValueError("test_size must be between 0 and 1.")
 
+    # Automatically detect group column
+    group_column = "group" if "group" in fieldnames else None
+
     # Split data
     if group_column:
-        if group_column not in fieldnames:
-            raise ValueError(
-                f"Column '{group_column}' not found in dataset."
-            )
-
         groups = {}
 
         for index, row in enumerate(rows):
@@ -42,7 +45,6 @@ def split_data(input_file, test_size=0.2, seed=42, group_column=None):
                 "At least two different groups are required."
             )
 
-        # Randomly assign complete groups to train/test
         group_names = list(groups.keys())
         rng.shuffle(group_names)
 
@@ -71,7 +73,6 @@ def split_data(input_file, test_size=0.2, seed=42, group_column=None):
         }
 
     else:
-        # Random row-level split
         indices = list(range(len(rows)))
         rng.shuffle(indices)
 
@@ -89,12 +90,25 @@ def split_data(input_file, test_size=0.2, seed=42, group_column=None):
         if i in test_indices
     ]
 
+    # Define output directory
+    output_dir = Path(output) if output else Path.cwd()
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    # Define output paths
+    train_path = output_dir / "train_data.tsv"
+    test_path = output_dir / "test_data.tsv"
+
     # Write output files
-    for filename, data in [
-        ("train_data.tsv", train_rows),
-        ("test_data.tsv", test_rows),
+    for file_path, data in [
+        (train_path, train_rows),
+        (test_path, test_rows),
     ]:
-        with open(filename, "w", newline="", encoding="utf-8") as file:
+        with open(
+            file_path,
+            "w",
+            newline="",
+            encoding="utf-8"
+        ) as file:
             writer = csv.DictWriter(
                 file,
                 fieldnames=fieldnames,
@@ -103,11 +117,41 @@ def split_data(input_file, test_size=0.2, seed=42, group_column=None):
             writer.writeheader()
             writer.writerows(data)
 
+    # Update datasets.yml
+    datasets_file = Path("data/datasets.yml")
+
+    with open(datasets_file, "r", encoding="utf-8") as file:
+        datasets_config = yaml.safe_load(file)
+
+    datasets = datasets_config.setdefault("datasets", {})
+
+    datasets[f"{dataset_id}_train"] = {
+        "filename": train_path.name,
+        "checksum": ""
+    }
+
+    datasets[f"{dataset_id}_test"] = {
+        "filename": test_path.name,
+        "checksum": ""
+    }
+
+    with open(datasets_file, "w", encoding="utf-8") as file:
+        yaml.safe_dump(
+            datasets_config,
+            file,
+            sort_keys=False,
+            allow_unicode=True
+        )
+
     print(f"Total samples: {len(rows)}")
     print(f"Training samples: {len(train_rows)}")
     print(f"Test samples: {len(test_rows)}")
     print(f"Random seed: {seed}")
     print(f"Group column: {group_column or 'None'}")
+    print(f"Output directories: {output_dir}")
+    print(f"Updated dataset registry: {datasets_file}")
+
+    return train_path, test_path
 
 
 if __name__ == "__main__":
@@ -116,16 +160,18 @@ if __name__ == "__main__":
         description="Split a TSV dataset into training and test data."
     )
 
-    parser.add_argument("input_file", type=Path)
+    parser.add_argument("--input", type=Path, required=True)
+    parser.add_argument("--dataset-id", type=str, required=True)
     parser.add_argument("--test-size", type=float, default=0.2)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--group-column", type=str, default=None)
+    parser.add_argument("--output", type=Path, default=None)
 
     args = parser.parse_args()
 
-    split_data(
-        input_file=args.input_file,
+    train_path, test_path = split_data(
+        input_file=args.input,
+        dataset_id=args.dataset_id,
         test_size=args.test_size,
         seed=args.seed,
-        group_column=args.group_column
+        output=args.output
     )

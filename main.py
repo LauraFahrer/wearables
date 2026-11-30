@@ -100,17 +100,26 @@ def eda_pca(data_file, output):
         ]
     )
 
-def splitting_data(data_file, test_size, seed, output):
+def splitting_data(data_file, dataset_id, test_size, seed, output):
     run_step(
         "splitting_data.py",
 
         [
             "--input", data_file,
+            "--dataset-id", dataset_id,
             "--test-size", test_size,
             "--seed", seed,
             "--output", output
         ]
     )
+
+    # Determine output paths
+    output_dir = Path(output) if output else Path.cwd()
+
+    train_data = output_dir / "train_data.tsv"
+    test_data = output_dir / "test_data.tsv"
+
+    return train_data, test_data
 
 def train_model(train_data, model_params, model_config):
     run_step(
@@ -173,7 +182,7 @@ def dataset_splitting(args):
     # python main.py --workflow dataset_splitting --data <PATH_TO_DATASET> --data-id <DATASET_ID> --test-size <optional: TEST_SIZE> --seed <optional: SEED> --output <OUTPUT_DIR>
 
     validate_input(args.data, args.data_id)
-    data_train, data_test = splitting_data(args.data, args.test_size, args.seed, args.output)
+    data_train, data_test = splitting_data(args.data, args.data_id, args.test_size, args.seed, args.output)
     data_id_train = args.data_id + "_train"
     data_id_test = args.data_id + "_test"
     calculate_checksum(data_train, data_id_train)
@@ -228,7 +237,7 @@ def main():
     # Workflow parameters
     parser.add_argument("--data", default="demo_data/demo_dataset.tsv")
     parser.add_argument("--data-id", default="demo")
-    parser.add_argument("--output")
+    parser.add_argument("--output", default="demo_data/splitted_data")
     parser.add_argument("--class-column")
     parser.add_argument("--participant-column")
     parser.add_argument("--test-size", type=float, default=0.2)
@@ -249,6 +258,7 @@ def main():
         "compute_checksum": compute_checksum,
         "eda": run_eda,
         "data_processing": data_processing,
+        "dataset_splitting": dataset_splitting,
         "model_evaluation": model_evaluation
     }
 
