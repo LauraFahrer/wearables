@@ -121,13 +121,14 @@ def splitting_data(data_file, dataset_id, test_size, seed, output):
 
     return train_data, test_data
 
-def train_model(train_data, model_params, model_config):
+def train_model(train_data, model_params, model_config, output):
     run_step(
         "train_model.py",
         [
-            "--train-data", train_data,
-            "--model-params", model_params,
-            "--model-config", model_config
+            "--train_data", train_data,
+            "--model_params", model_params,
+            "--model_config", model_config,
+            "--output", output
         ]
     )
 
@@ -135,7 +136,7 @@ def perform_predictions(test_data, model, predictions):
     run_step(
         "perform_predictions.py",
         [
-            "--test-data", test_data,
+            "--test_data", test_data,
             "--model", model,
             "--output", predictions
         ]
@@ -200,11 +201,11 @@ def model_evaluation(args):
     # python main.py --workflow model_evaluation \
     #   --data-train <PATH_TO_TRAIN_DATA> --data-id-train <TRAIN_DATA_ID> \
     #   --data-test <PATH_TO_TEST_DATA> --data-id-test >TEST_DATA_ID> \
-    #   --model-params <PATH_TO_PARAMS_FILE> --model-config <PATH_TO_CONFIG_FILE> \
+    #   --model-params <PATH_TO_PARAMS_FILE> --model-config <PATH_TO_CONFIG_FILE> --output-model <PATH_TO_MODEL_OUTPUT_DIR> \
     #   --predictions <PREDICTIONS_OUTPUT_DIR>
 
     validate_input(args.data_train, args.data_id_train)
-    train_model(args.data_train, args.model_params, args.model_config)
+    train_model(args.data_train, args.model_params, args.model_config, args.output_model)
     validate_input(args.data_test, args.data_id_test)
     perform_predictions(args.data_test, args.model, args.predictions)
     # TODO: implement and integrate model evaluation
@@ -242,14 +243,15 @@ def main():
     parser.add_argument("--participant-column")
     parser.add_argument("--test-size", type=float, default=0.2)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--data-train")
-    parser.add_argument("--data-id-train")
-    parser.add_argument("--data-test")
-    parser.add_argument("--data-id-test")
-    parser.add_argument("--model-params")
-    parser.add_argument("--model-config")
-    parser.add_argument("--model")
-    parser.add_argument("--predictions")
+    parser.add_argument("--data-train", default="demo_data/splitted_data/train_data.tsv")
+    parser.add_argument("--data-id-train", default="demo_train")
+    parser.add_argument("--data-test", default="demo_data/splitted_data/test_data.tsv")
+    parser.add_argument("--data-id-test", default="demo_test")
+    parser.add_argument("--model-params", default="analyses/model_tuning/demo/model_params.json")
+    parser.add_argument("--model-config", default="analyses/model_tuning/demo/model_config.yaml")
+    parser.add_argument("--output-model", default="analyses/model_evaluation/demo")
+    parser.add_argument("--model", default="analyses/model_evaluation/demo/trained_model.joblib")
+    parser.add_argument("--predictions", default="analyses/model_evaluation/demo/predictions.tsv")
 
     args = parser.parse_args()
 
