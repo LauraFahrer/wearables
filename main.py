@@ -1,0 +1,281 @@
+import argparse
+import subprocess
+import sys
+
+from pathlib import Path
+
+
+# Project paths
+PROJECT_DIR = Path(__file__).resolve().parent
+BIN_DIR = PROJECT_DIR / "bin"
+
+
+def run_step(script, arguments):
+    """
+    Execute a Python processing script.
+    Stop the workflow if the process fails.
+    """
+
+    script_path = BIN_DIR / script
+
+    command = [
+        sys.executable,
+        str(script_path),
+        *map(str, arguments)
+    ]
+
+    print(f"\nRunning {script}...")
+
+    subprocess.run(
+        command,
+        check=True,
+        cwd=PROJECT_DIR
+    )
+
+    print(f"Finished {script}.")
+
+
+# --------------------------------------------------
+# Processes
+# --------------------------------------------------
+
+def calculate_checksum(data_file, dataset_id):
+
+    run_step(
+        "calculate_checksum.py",
+        [
+            "--input", data_file,
+            "--dataset-id", dataset_id
+        ]
+    )
+
+def validate_input(data_file, dataset_id):
+    run_step(
+        "input_validation.py",
+        [
+            "--input", data_file,
+            "--dataset-id", dataset_id
+        ]
+    )
+
+def eda_quality_integrity(data_file, output):
+    run_step(
+        "quality_integrity.py",
+
+        [
+            "--input", data_file,
+            "--output", output
+        ]
+    )
+
+def eda_data_distribution(data_file, output, class_column, participant_column):
+    run_step(
+        "data_distribution.py",
+
+        [
+            "--input", data_file,
+            "--output", output,
+            "--class-column", class_column,
+            "--participant-column", participant_column,
+        ]
+    )
+
+def eda_feature_analysis(data_file, class_type, excl_columns, corr_threshold, output):
+    run_step(
+        "feature_analysis.py",
+
+        [
+            "--input", data_file,
+            "--class-type", class_type,
+            "--exclude-columns", excl_columns,
+            "--correlation_threshold", corr_threshold,
+            "--output", output
+        ]
+    )
+
+def eda_pca(data_file, excl_columns, n_components, output):
+    run_step(
+        "pca.py",
+
+        [
+            "--input", data_file,
+            "--exclude-columns", excl_columns,
+            "--n-components", n_components,
+            "--output", output
+        ]
+    )
+
+def splitting_data(data_file, dataset_id, test_size, seed, output):
+    run_step(
+        "splitting_data.py",
+
+        [
+            "--input", data_file,
+            "--dataset-id", dataset_id,
+            "--test-size", test_size,
+            "--seed", seed,
+            "--output", output
+        ]
+    )
+
+    # Determine output paths
+    output_dir = Path(output) if output else Path.cwd()
+
+    train_data = output_dir / "train_data.tsv"
+    test_data = output_dir / "test_data.tsv"
+
+    return train_data, test_data
+
+def train_model(train_data, model_params, model_config, output):
+    run_step(
+        "train_model.py",
+        [
+            "--train_data", train_data,
+            "--model_params", model_params,
+            "--model_config", model_config,
+            "--output", output
+        ]
+    )
+
+def perform_predictions(test_data, model, predictions):
+    run_step(
+        "perform_predictions.py",
+        [
+            "--test_data", test_data,
+            "--model", model,
+            "--output", predictions
+        ]
+    )
+
+def evaluate_model():
+    run_step(
+        "evaluate_model.py",
+
+        [
+            # TODO: CLI arguments
+        ]
+    )
+
+# --------------------------------------------------
+# Workflows
+# --------------------------------------------------
+
+def compute_checksum(args):
+    # python main.py --workflow compute_checksum --data <PATH_TO_DATASET> --data-id <DATASET_ID>
+
+    calculate_checksum(args.data, args.data_id)
+
+
+def run_eda(args):
+    # python main.py --workflow eda --data <PATH_TO_DATASET> --data-id <DATASET_ID> --output <OUTPUT_DIR>
+
+    validate_input(args.data, args.data_id)
+    eda_quality_integrity(args.data, args.output_eda)
+    eda_data_distribution(args.data, args.output_eda, args.class_column, args.participant_column)
+    eda_feature_analysis(args.data, args.class_type, args.excl_columns, args.corr_threshold, args.output_eda)
+    eda_pca(args.data, args.excl_columns, args.n_components, args.output_eda)
+
+
+def data_processing(args):
+    # TODO: note here how to run the workflow
+
+    validate_input(args.data, args.data_id)
+    # TODO: integrate data_processing script into the workflow (@Amelie)
+    data_processing()
+
+
+def dataset_splitting(args):
+    # python main.py --workflow dataset_splitting --data <PATH_TO_DATASET> --data-id <DATASET_ID> --test-size <optional: TEST_SIZE> --seed <optional: SEED> --output <OUTPUT_DIR>
+
+    validate_input(args.data, args.data_id)
+    data_train, data_test = splitting_data(args.data, args.data_id, args.test_size, args.seed, args.output)
+    data_id_train = args.data_id + "_train"
+    data_id_test = args.data_id + "_test"
+    calculate_checksum(data_train, data_id_train)
+    calculate_checksum(data_test, data_id_test)
+
+
+def model_tuning(args):
+    # TODO: note here how to run the workflow
+
+    validate_input(args.data, args.data_id)
+    # TODO: integrate model_tuning script into the workflow (@Juyeon)
+
+
+def model_evaluation(args):
+    # python main.py --workflow model_evaluation \
+    #   --data-train <PATH_TO_TRAIN_DATA> --data-id-train <TRAIN_DATA_ID> \
+    #   --data-test <PATH_TO_TEST_DATA> --data-id-test >TEST_DATA_ID> \
+    #   --model-params <PATH_TO_PARAMS_FILE> --model-config <PATH_TO_CONFIG_FILE> --output-model <PATH_TO_MODEL_OUTPUT_DIR> \
+    #   --predictions <PREDICTIONS_OUTPUT_DIR>
+
+    validate_input(args.data_train, args.data_id_train)
+    train_model(args.data_train, args.model_params, args.model_config, args.output_model)
+    validate_input(args.data_test, args.data_id_test)
+    perform_predictions(args.data_test, args.model, args.predictions)
+    # TODO: implement and integrate model evaluation
+    evaluate_model()
+
+
+# --------------------------------------------------
+# Main
+# --------------------------------------------------
+
+def main():
+
+    parser = argparse.ArgumentParser(
+        description="Wearables data processing pipeline."
+    )
+
+    parser.add_argument(
+        "--workflow",
+        required=True,
+        choices=[
+            "compute_checksum",
+            "run_eda",
+            "data_processing",
+            "dataset_splitting",
+            "model_tuning",
+            "model_evaluation"
+        ]
+    )
+
+    # Workflow parameters
+    parser.add_argument("--data", default="demo_data/demo_dataset.tsv")
+    parser.add_argument("--data-id", default="demo")
+    parser.add_argument("--output", default="demo_data/splitted_data")
+    parser.add_argument("--output-eda", default="analyses/eda/demo")
+    parser.add_argument("--class-column", default="class")
+    parser.add_argument("--participant-column", default="sample_id")
+    parser.add_argument("--class-type", default="classification")
+    parser.add_argument("--excl_columns", default=[])
+    parser.add_argument("--corr_threshold", default=0.90)
+    parser.add_argument("--n-components", default=3)
+    parser.add_argument("--test-size", type=float, default=0.2)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--data-train", default="demo_data/splitted_data/train_data.tsv")
+    parser.add_argument("--data-id-train", default="demo_train")
+    parser.add_argument("--data-test", default="demo_data/splitted_data/test_data.tsv")
+    parser.add_argument("--data-id-test", default="demo_test")
+    parser.add_argument("--model-params", default="analyses/model_tuning/demo/model_params.json")
+    parser.add_argument("--model-config", default="analyses/model_tuning/demo/model_config.yaml")
+    parser.add_argument("--output-model", default="analyses/model_evaluation/demo")
+    parser.add_argument("--model", default="analyses/model_evaluation/demo/trained_model.joblib")
+    parser.add_argument("--predictions", default="analyses/model_evaluation/demo/predictions.tsv")
+
+    args = parser.parse_args()
+
+    # Workflow selection
+    workflows = {
+        "compute_checksum": compute_checksum,
+        "run_eda": run_eda,
+        "data_processing": data_processing,
+        "dataset_splitting": dataset_splitting,
+        "model_evaluation": model_evaluation
+    }
+
+    workflows[args.workflow](args)
+
+
+if __name__ == "__main__":
+    main()

@@ -222,6 +222,7 @@ def perform_pca(
 def save_explained_variance(
     explained_variance: np.ndarray,
     cumulative_variance: np.ndarray,
+    output_dir: Path,
 ):
 
     variance_df = pd.DataFrame({
@@ -234,7 +235,7 @@ def save_explained_variance(
     })
 
     variance_df.to_csv(
-        "pca_explained_variance.csv",
+        output_dir / "pca_explained_variance.csv",
         index=False,
     )
 
@@ -249,6 +250,7 @@ def save_sample_scores(
     scores: np.ndarray,
     index: pd.Index,
     labels: pd.Series = None,
+    output_dir: Path = Path("."),
 ):
 
     score_columns = [
@@ -268,7 +270,7 @@ def save_sample_scores(
         scores_df["class"] = labels.to_numpy()
 
     scores_df.to_csv(
-        "pca_sample_scores.csv"
+        output_dir / "pca_sample_scores.csv"
     )
 
     return scores_df
@@ -281,6 +283,7 @@ def save_sample_scores(
 def save_feature_loadings(
     pca: PCA,
     features: list,
+    output_dir: Path,
 ):
 
     loadings_df = pd.DataFrame(
@@ -295,7 +298,7 @@ def save_feature_loadings(
     loadings_df.index.name = "feature"
 
     loadings_df.to_csv(
-        "pca_feature_loadings.csv"
+        output_dir / "pca_feature_loadings.csv"
     )
 
     return loadings_df
@@ -308,6 +311,7 @@ def save_feature_loadings(
 def plot_scree(
     explained_variance: np.ndarray,
     cumulative_variance: np.ndarray,
+    output_dir: Path,
 ):
 
     components = np.arange(
@@ -341,7 +345,7 @@ def plot_scree(
     plt.tight_layout()
 
     plt.savefig(
-        "pca_scree_plot.png",
+        output_dir / "pca_scree_plot.png",
         dpi=300,
     )
 
@@ -355,6 +359,7 @@ def plot_scree(
 def plot_pca_2d(
     scores_df: pd.DataFrame,
     explained_variance: np.ndarray,
+    output_dir: Path,
 ):
 
     plt.figure(figsize=(8, 6))
@@ -403,7 +408,7 @@ def plot_pca_2d(
     plt.tight_layout()
 
     plt.savefig(
-        "pca_2d.png",
+        output_dir / "pca_2d.png",
         dpi=300,
         bbox_inches="tight",
     )
@@ -418,6 +423,7 @@ def plot_pca_2d(
 def plot_pca_3d(
     scores_df: pd.DataFrame,
     explained_variance: np.ndarray,
+    output_dir: Path,
 ):
 
     if scores_df.shape[1] < 3:
@@ -478,7 +484,7 @@ def plot_pca_3d(
     plt.tight_layout()
 
     plt.savefig(
-        "pca_3d.png",
+        output_dir / "pca_3d.png",
         dpi=300,
         bbox_inches="tight",
     )
@@ -497,15 +503,10 @@ def main():
     )
 
     parser.add_argument(
-        "dataset",
+        "--input",
         type=Path,
+        required=True,
         help="Path to input dataset",
-    )
-
-    parser.add_argument(
-        "--class-column",
-        default=None,
-        help="Optional class label column",
     )
 
     parser.add_argument(
@@ -523,57 +524,60 @@ def main():
         help="Number of principal components (default: 3)",
     )
 
+    parser.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="Output directory for PCA results",
+    )
+
     args = parser.parse_args()
 
-    if not args.dataset.exists():
+    if not args.input.exists():
         parser.error(
-            f"Dataset not found: {args.dataset}"
+            f"Dataset not found: {args.input}"
         )
+
+    output_dir = args.output
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     try:
 
-        df = load_dataset(args.dataset)
+        df = load_dataset(args.input)
 
         if df.empty:
             raise ValueError(
                 "Dataset contains no rows."
             )
 
-        # Exclude class label and user-defined columns
-        excluded = list(
-            args.exclude_columns
-        )
+        # The class label column is fixed to "class".
+        class_column = "class" if "class" in df.columns else None
 
-        if args.class_column:
-            excluded.append(
-                args.class_column
-            )
+        # Exclude the class label and user-defined columns from PCA.
+        excluded = list(args.exclude_columns)
 
-        # Select features
+        if class_column is not None:
+            excluded.append(class_column)
+
+        # Select numerical features.
         X = select_features(
             df,
             excluded,
         )
 
-        # Extract optional class labels
+        # Extract class labels for the PCA visualizations and score table.
         labels = None
 
-        if args.class_column:
-
-            if args.class_column not in df.columns:
-                raise ValueError(
-                    f"Class column '{args.class_column}' not found."
-                )
-
+        if class_column is not None:
             labels = df.loc[
                 X.index,
-                args.class_column,
+                class_column,
             ]
 
-        # Preprocessing
+        # Preprocessing.
         X_scaled = preprocess_data(X)
 
-        # PCA
+        # PCA.
         (
             pca,
             scores,
@@ -584,53 +588,57 @@ def main():
             args.n_components,
         )
 
-        # Save results
-        variance_df = save_explained_variance(
+        # Save results.
+        save_explained_variance(
             explained_variance,
             cumulative_variance,
+            output_dir,
         )
 
         scores_df = save_sample_scores(
             scores,
             X.index,
             labels,
+            output_dir,
         )
 
-        loadings_df = save_feature_loadings(
+        save_feature_loadings(
             pca,
             X.columns.tolist(),
+            output_dir,
         )
 
-        # Visualizations
+        # Visualizations.
         plot_scree(
             explained_variance,
             cumulative_variance,
+            output_dir,
         )
 
         plot_pca_2d(
             scores_df,
             explained_variance,
+            output_dir,
         )
 
         if args.n_components == 3:
-
             plot_pca_3d(
                 scores_df,
                 explained_variance,
+                output_dir,
             )
 
-        # JSON report
+        # JSON report.
         report = {
-            "dataset": args.dataset.name,
+            "dataset": args.input.name,
             "n_samples": int(X.shape[0]),
             "n_features": int(X.shape[1]),
             "n_components": args.n_components,
             "features": X.columns.tolist(),
+            "class_column": class_column,
             "explained_variance": {
                 f"PC{i + 1}": float(value)
-                for i, value in enumerate(
-                    explained_variance
-                )
+                for i, value in enumerate(explained_variance)
             },
             "cumulative_explained_variance": float(
                 cumulative_variance[-1]
@@ -643,11 +651,10 @@ def main():
         }
 
         with open(
-            "pca_report.json",
+            output_dir / "pca_report.json",
             "w",
             encoding="utf-8",
         ) as file:
-
             json.dump(
                 report,
                 file,
@@ -656,7 +663,8 @@ def main():
             )
 
         logger.info(
-            "PCA completed successfully."
+            "PCA completed successfully. Results saved to: %s",
+            output_dir,
         )
 
         logger.info(
@@ -665,11 +673,9 @@ def main():
         )
 
     except Exception:
-
         logger.exception(
             "PCA analysis failed."
         )
-
         raise
 
 
