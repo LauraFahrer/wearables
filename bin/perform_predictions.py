@@ -1,13 +1,12 @@
 
 import argparse
-import csv
 import joblib
 
 import pandas as pd
 from pathlib import Path
 
 
-def perform_predictions(test_data, model, output=None):
+def perform_predictions(test_data, model, output):
 
     # Load test dataset
     test_df = pd.read_csv(
@@ -44,7 +43,9 @@ def perform_predictions(test_data, model, output=None):
         })
 
         for i, class_label in enumerate(model.classes_):
-            results[f"probability_class_{class_label}"] = probabilities[:, i]
+            results[f"probability_class_{class_label}"] = (
+                probabilities[:, i]
+            )
 
     else:
         results = pd.DataFrame({
@@ -53,11 +54,18 @@ def perform_predictions(test_data, model, output=None):
             "predicted_class": y_pred
         })
 
+    # Define output directory
+    output_dir = Path(output)
+
+    output_dir.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    # Define output file
+    output_path = output_dir / "predictions.tsv"
+
     # Save predictions
-    output_path = Path(output) if output else Path.cwd() / "predictions.tsv"
-
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-
     results.to_csv(
         output_path,
         sep="\t",
@@ -91,9 +99,9 @@ def parse_arguments():
 
     parser.add_argument(
         "--output",
+        required=True,
         type=Path,
-        default=None,
-        help="Path to the output predictions file."
+        help="Directory for saving predictions."
     )
 
     return parser.parse_args()

@@ -3,6 +3,7 @@ import subprocess
 import sys
 
 from pathlib import Path
+from datetime import datetime
 
 
 # Project paths
@@ -33,6 +34,22 @@ def run_step(script, arguments):
     )
 
     print(f"Finished {script}.")
+
+
+def create_output_dir(workflow):
+
+    timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+
+    wd = Path.cwd()
+    base_dir = wd / "analyses"
+    output_dir = base_dir / workflow / timestamp
+
+    output_dir.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    return output_dir
 
 
 # --------------------------------------------------
@@ -169,11 +186,13 @@ def compute_checksum(args):
 def run_eda(args):
     # python main.py --workflow eda --data <PATH_TO_DATASET> --data-id <DATASET_ID> --output <OUTPUT_DIR>
 
+    output_eda = create_output_dir("eda")
+
     validate_input(args.data, args.data_id)
-    eda_quality_integrity(args.data, args.output_eda)
-    eda_data_distribution(args.data, args.output_eda, args.class_column, args.participant_column)
-    eda_feature_analysis(args.data, args.class_type, args.excl_columns, args.corr_threshold, args.output_eda)
-    eda_pca(args.data, args.excl_columns, args.n_components, args.output_eda)
+    eda_quality_integrity(args.data, output_eda)
+    eda_data_distribution(args.data, output_eda, args.class_column, args.participant_column)
+    eda_feature_analysis(args.data, args.class_type, args.excl_columns, args.corr_threshold, output_eda)
+    eda_pca(args.data, args.excl_columns, args.n_components, output_eda)
 
 
 def data_processing(args):
@@ -209,10 +228,12 @@ def model_evaluation(args):
     #   --model-params <PATH_TO_PARAMS_FILE> --model-config <PATH_TO_CONFIG_FILE> --output-model <PATH_TO_MODEL_OUTPUT_DIR> \
     #   --predictions <PREDICTIONS_OUTPUT_DIR>
 
+    output_model = create_output_dir("model_evaluation")
+
     validate_input(args.data_train, args.data_id_train)
-    train_model(args.data_train, args.model_params, args.model_config, args.output_model)
+    train_model(args.data_train, args.model_params, args.model_config, output_model)
     validate_input(args.data_test, args.data_id_test)
-    perform_predictions(args.data_test, args.model, args.predictions)
+    perform_predictions(args.data_test, args.model, output_model)
     # TODO: implement and integrate model evaluation
     evaluate_model()
 
@@ -244,7 +265,7 @@ def main():
     parser.add_argument("--data", default="demo_data/demo_dataset.tsv")
     parser.add_argument("--data-id", default="demo")
     parser.add_argument("--output", default="demo_data/splitted_data")
-    parser.add_argument("--output-eda", default="analyses/eda/demo")
+    parser.add_argument("--output-eda", default="analyses/eda")
     parser.add_argument("--class-column", default="class")
     parser.add_argument("--participant-column", default="sample_id")
     parser.add_argument("--class-type", default="classification")
@@ -259,7 +280,7 @@ def main():
     parser.add_argument("--data-id-test", default="demo_test")
     parser.add_argument("--model-params", default="analyses/model_tuning/demo/model_params.json")
     parser.add_argument("--model-config", default="analyses/model_tuning/demo/model_config.yaml")
-    parser.add_argument("--output-model", default="analyses/model_evaluation/demo")
+    parser.add_argument("--output-model", default="analyses/model_evaluation")
     parser.add_argument("--model", default="analyses/model_evaluation/demo/trained_model.joblib")
     parser.add_argument("--predictions", default="analyses/model_evaluation/demo/predictions.tsv")
 
