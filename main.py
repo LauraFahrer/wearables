@@ -80,22 +80,27 @@ def eda_data_distribution(data_file, output, class_column, participant_column):
         ]
     )
 
-def eda_feature_analysis(data_file, output):
+def eda_feature_analysis(data_file, class_type, excl_columns, corr_threshold, output):
     run_step(
         "feature_analysis.py",
 
         [
             "--input", data_file,
+            "--class-type", class_type,
+            "--exclude-columns", excl_columns,
+            "--correlation_threshold", corr_threshold,
             "--output", output
         ]
     )
 
-def eda_pca(data_file, output):
+def eda_pca(data_file, excl_columns, n_components, output):
     run_step(
         "pca.py",
 
         [
             "--input", data_file,
+            "--exclude-columns", excl_columns,
+            "--n-components", n_components,
             "--output", output
         ]
     )
@@ -165,10 +170,10 @@ def run_eda(args):
     # python main.py --workflow eda --data <PATH_TO_DATASET> --data-id <DATASET_ID> --output <OUTPUT_DIR>
 
     validate_input(args.data, args.data_id)
-    eda_quality_integrity(args.data, args.output)
-    eda_data_distribution(args.data, args.output, args.class_column, args.participant_column)
-    eda_feature_analysis(args.data, args.output)
-    eda_pca(args.data, args.output)
+    eda_quality_integrity(args.data, args.output_eda)
+    eda_data_distribution(args.data, args.output_eda, args.class_column, args.participant_column)
+    eda_feature_analysis(args.data, args.class_type, args.excl_columns, args.corr_threshold, args.output_eda)
+    eda_pca(args.data, args.excl_columns, args.n_components, args.output_eda)
 
 
 def data_processing(args):
@@ -239,8 +244,13 @@ def main():
     parser.add_argument("--data", default="demo_data/demo_dataset.tsv")
     parser.add_argument("--data-id", default="demo")
     parser.add_argument("--output", default="demo_data/splitted_data")
-    parser.add_argument("--class-column")
-    parser.add_argument("--participant-column")
+    parser.add_argument("--output-eda", default="analyses/eda/demo")
+    parser.add_argument("--class-column", default="class")
+    parser.add_argument("--participant-column", default="sample_id")
+    parser.add_argument("--class-type", default="classification")
+    parser.add_argument("--excl_columns", default=[])
+    parser.add_argument("--corr_threshold", default=0.90)
+    parser.add_argument("--n-components", default=3)
     parser.add_argument("--test-size", type=float, default=0.2)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--data-train", default="demo_data/splitted_data/train_data.tsv")
@@ -258,7 +268,7 @@ def main():
     # Workflow selection
     workflows = {
         "compute_checksum": compute_checksum,
-        "eda": run_eda,
+        "run_eda": run_eda,
         "data_processing": data_processing,
         "dataset_splitting": dataset_splitting,
         "model_evaluation": model_evaluation
