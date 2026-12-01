@@ -29,34 +29,37 @@ https://link.springer.com/book/10.1007/978-3-031-39355-6
 
 ## Quick Start
 
-Whenever a new dataset is downloaded, the compute_checksum workflow must be executed first. This is necessary because the INPUT_VALIDATION process performs a checksum verification at the beginning of every other workflow to ensure data integrity.
+Whenever a analysis should be performed with a new dataset, the compute_checksum workflow must be executed first. This is necessary because the input validation process performs a checksum verification at the beginning of every other workflow to ensure data integrity.
 
-To register a new dataset, add its dataset ID <DATASET_ID> and filename <DATASET> manually to datasets.yml configuration file as shown below. The compute_checksum workflow generates a metadata file <DATASET_ID.json> in <${projectDir}/data/metadata> containing the corresponding hash value <CHECKSUM>, which must also be added manually to datasets.yml.
+To register a new dataset, add its dataset ID <DATASET_ID> and filename <DATASET> manually to datasets.yml configuration file as shown below. The compute_checksum workflow calculates a hashsum value and adds it directly to the datasets.yml.
 
     datasets:
         <DATASET_ID>:
             filename: <DATASET>
             checksum: <CHECKSUM>
 
-The project supports several different workflows. The parameters required for each workflow are listed in Table XY of section 'Parameters'. For information on workflow-specific parameters, please refer to the corresponding workflow documentation in <${projectDir}/documentation/workflows>.
+The project supports several different workflows. Currently supported workflows are:
 
-A workflow can be started using the default parameters and Docker with the following command:
+    - compute_checksum
+    - run_eda
+    - dataset_splitting
+    - model_evaluation
+    
+The parameters required for each workflow are listed in Table XY of section 'Parameters'. For information on workflow-specific parameters, please refer to the corresponding workflow documentation in <${projectDir}/documentation/workflows>.
 
-    nextflow run main.nf --workflow <WORKFLOW> --dataset <DATASET> -profile docker
+A workflow can be started using the default parameters with the following command:
 
-!!CHECK PARAMETER AGAIN!!
-
-To run the stub-tests with Docker use the following command:
-
-    nextflow run main.nf --workflow <WORKFLOW> -profile docker -stub-run
+    nextflow run main.nf --workflow <WORKFLOW>
 
 ## Parameters
 
 | Parameter | Default | Purpose|
 | --- | --- | ---|
 | `--workflow` | required | Workflow selection |
-| `--dataset` | path to 'pupil_adhd_dataset.mat' | Path to dataset |
-| `--dataset_id` | 'pupil_adhd' | Dataset identifier in dataset.yml |
+| `--data` | "demo_data/demo_dataset.tsv" | Path to dataset |
+| `--data_id` | "demo" | Dataset identifier in dataset.yml |
+
+TODO: adding missing parameters
 
 ## Data export (MATLAB → CSV/Parquet)
 

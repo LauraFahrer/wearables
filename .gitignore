@@ -1,7 +1,6 @@
 # Nextflow
 .nextflow
 work
-results/
 .nextflow.log*
 
 # Python
@@ -10,14 +9,23 @@ __pycache__/
 
 # Data
 data/
-metadata/
-*.mat
-*.parquet
+data/datasets.yml
+demo_data/splitted_data/
 
 # Testdata
 test_splitting.nf
 test_checksum.nf
 test_validation.nf
 
-#slides
+# Slides
 slides/
+
+# IDE
+.idea/
+
+# Results
+analyses/
+
+# Data files
+*.mat
+*.parquet
