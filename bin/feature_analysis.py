@@ -26,6 +26,7 @@ import json
 import logging
 from itertools import combinations
 from pathlib import Path
+from datetime import datetime
 
 import numpy as np
 import pandas as pd
@@ -43,7 +44,6 @@ from sklearn.feature_selection import (
 )
 
 from sklearn.impute import SimpleImputer
-from sklearn.preprocessing import OrdinalEncoder
 
 from statsmodels.stats.outliers_influence import (
     variance_inflation_factor,
@@ -240,6 +240,7 @@ def safe_float(value):
 def analyze_correlations(
     df: pd.DataFrame,
     numeric_features: list,
+    output_dir: Path,
 ):
 
     logger.info("Analyzing feature-feature correlations...")
@@ -258,11 +259,11 @@ def analyze_correlations(
     )
 
     pearson.to_csv(
-        "feature_correlations.csv"
+        output_dir / "feature_correlations.csv"
     )
 
     spearman.to_csv(
-        "feature_correlations_spearman.csv"
+        output_dir / "feature_correlations_spearman.csv"
     )
 
     return {
@@ -278,6 +279,7 @@ def analyze_correlations(
 def analyze_multicollinearity(
     df: pd.DataFrame,
     numeric_features: list,
+    output_dir: Path,
 ):
 
     logger.info("Analyzing multicollinearity using VIF...")
@@ -346,7 +348,7 @@ def analyze_multicollinearity(
 
     if not vif_df.empty:
         vif_df.to_csv(
-            "multicollinearity.csv",
+            output_dir / "multicollinearity.csv",
             index=False,
         )
 
@@ -363,6 +365,7 @@ def analyze_feature_label_dependencies(
     categorical_features: list,
     label_column: str,
     label_type: str,
+    output_dir: Path,
 ):
 
     logger.info("Analyzing feature-label dependencies...")
@@ -539,7 +542,7 @@ def analyze_feature_label_dependencies(
     results_df = pd.DataFrame(results)
 
     results_df.to_csv(
-        "feature_label_dependencies.csv",
+        output_dir / "feature_label_dependencies.csv",
         index=False,
     )
 
@@ -555,6 +558,7 @@ def analyze_redundancy(
     numeric_features: list,
     categorical_features: list,
     threshold: float,
+    output_dir: Path,
 ):
 
     logger.info(
@@ -633,7 +637,7 @@ def analyze_redundancy(
     )
 
     redundant_df.to_csv(
-        "redundant_features.csv",
+        output_dir / "redundant_features.csv",
         index=False,
     )
 
@@ -656,6 +660,7 @@ def analyze_classwise_distributions(
     categorical_features: list,
     label_column: str,
     label_type: str,
+    output_dir: Path,
 ):
 
     logger.info(
@@ -705,7 +710,7 @@ def analyze_classwise_distributions(
     )
 
     numeric_df.to_csv(
-        "classwise_numeric_distributions.csv",
+        output_dir / "classwise_numeric_distributions.csv",
         index=False,
     )
 
@@ -746,7 +751,7 @@ def analyze_classwise_distributions(
     )
 
     categorical_df.to_csv(
-        "classwise_categorical_distributions.csv",
+        output_dir / "classwise_categorical_distributions.csv",
         index=False,
     )
 
@@ -774,15 +779,10 @@ def main():
     )
 
     parser.add_argument(
-        "dataset",
+        "--input",
         type=Path,
-        help="Path to input dataset",
-    )
-
-    parser.add_argument(
-        "--class-column",
         required=True,
-        help="Target label column",
+        help="Path to input dataset",
     )
 
     parser.add_argument(
@@ -801,16 +801,25 @@ def main():
 
     parser.add_argument(
         "--correlation-threshold",
+        "--correlation_threshold",
+        dest="correlation_threshold",
         type=float,
         default=0.90,
         help="Threshold for feature redundancy (default: 0.90)",
     )
 
+    parser.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="Directory for saving analysis results",
+    )
+
     args = parser.parse_args()
 
-    if not args.dataset.exists():
+    if not args.input.exists():
         parser.error(
-            f"Dataset not found: {args.dataset}"
+            f"Dataset not found: {args.input}"
         )
 
     if not 0 < args.correlation_threshold <= 1:
@@ -818,9 +827,16 @@ def main():
             "Correlation threshold must be between 0 and 1."
         )
 
+    # Create output directory
+    output_dir = args.output
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    # The label column is always named 'class'
+    class_column = "class"
+
     try:
 
-        df = load_dataset(args.dataset)
+        df = load_dataset(args.input)
 
         if df.empty:
             raise ValueError(
@@ -833,7 +849,7 @@ def main():
             categorical_features,
         ) = identify_features(
             df,
-            args.class_column,
+            class_column,
             args.exclude_columns,
         )
 
@@ -841,12 +857,10 @@ def main():
         if args.class_type == "auto":
 
             is_numeric = pd.api.types.is_numeric_dtype(
-                df[args.class_column]
+                df[class_column]
             )
 
-            unique_count = df[
-                args.class_column
-            ].nunique()
+            unique_count = df[class_column].nunique()
 
             class_type = (
                 "classification"
@@ -867,19 +881,22 @@ def main():
         correlations = analyze_correlations(
             df,
             numeric_features,
+            output_dir,
         )
 
         multicollinearity = analyze_multicollinearity(
             df,
             numeric_features,
+            output_dir,
         )
 
         dependencies = analyze_feature_label_dependencies(
             df,
             numeric_features,
             categorical_features,
-            args.class_column,
+            class_column,
             class_type,
+            output_dir,
         )
 
         redundancy = analyze_redundancy(
@@ -887,24 +904,26 @@ def main():
             numeric_features,
             categorical_features,
             args.correlation_threshold,
+            output_dir,
         )
 
         classwise = analyze_classwise_distributions(
             df,
             numeric_features,
             categorical_features,
-            args.class_column,
+            class_column,
             class_type,
+            output_dir,
         )
 
         report = {
-            "dataset": args.dataset.name,
+            "dataset": args.input.name,
             "dataset_shape": {
                 "rows": int(df.shape[0]),
                 "columns": int(df.shape[1]),
             },
             "target": {
-                "column": args.class_column,
+                "column": class_column,
                 "type": class_type,
             },
             "features": {
@@ -919,8 +938,10 @@ def main():
             "classwise_distributions": classwise,
         }
 
+        report_path = output_dir / "feature_analysis_report.json"
+
         with open(
-            "feature_analysis_report.json",
+            report_path,
             "w",
             encoding="utf-8",
         ) as file:
@@ -937,7 +958,8 @@ def main():
         )
 
         logger.info(
-            "Report saved to feature_analysis_report.json"
+            "Report saved to %s",
+            report_path,
         )
 
     except Exception:
