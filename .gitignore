@@ -20,5 +20,12 @@ test_validation.nf
 # Slides
 slides/
 
+# IDE
+.idea/
+
 # Results
 analyses/
+
+# Data files
+*.mat
+*.parquet
