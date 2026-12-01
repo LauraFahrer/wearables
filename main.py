@@ -225,10 +225,49 @@ def dataset_splitting(args):
 
 
 def model_tuning(args):
-    # TODO: note here how to run the workflow
+    # python main.py --workflow model_tuning --data <PATH_TO_TRAIN_DATA> --data-id <DATASET_ID> \
+    #   --tuning-config <CONFIG_1.yaml> [<CONFIG_2.yaml> ...] \
+    #   --group-column <optional: CV_GROUP_COLUMN, e.g. sample_id> \
+    #   --tuning-exclude-columns <optional: COLUMNS_NOT_USED_AS_FEATURES> \
+    #   --output-tuning <optional: OUTPUT_DIR, default analyses/model_tuning/<timestamp>>
+    #
+    # Model-specific settings (estimator, param grid, preprocessing, CV folds, scoring)
+    # are defined in config/model_tuning/*.yaml -> add a new config to tune a new model.
+    # --scaling, --imputation, --cv-folds and --scoring override the config values if set.
 
     validate_input(args.data, args.data_id)
-    # TODO: integrate model_tuning script into the workflow (@Juyeon)
+
+    if args.output_tuning:
+        output_tuning = Path(args.output_tuning)
+    else:
+        output_tuning = create_output_dir("model_tuning")
+
+    arguments = [
+        args.data,
+        "--config", *args.tuning_config,
+        "--target-column", args.class_column,
+        "--sample-id-column", args.participant_column,
+        "--group-column", args.group_column or "",
+        "--seed", args.seed,
+        "--output-dir", output_tuning,
+    ]
+
+    if args.tuning_exclude_columns:
+        arguments += ["--exclude-columns", *args.tuning_exclude_columns]
+
+    # Optional overrides of the config values
+    for option, value in [
+        ("--scaling", args.scaling),
+        ("--imputation", args.imputation),
+        ("--cv-folds", args.cv_folds),
+        ("--scoring", args.scoring),
+    ]:
+        if value is not None:
+            arguments += [option, value]
+
+    run_step("model_tuning.py", arguments)
+
+    print(f"Tuning outputs saved to: {output_tuning}")
 
 
 def model_evaluation(args):
@@ -288,8 +327,17 @@ def main():
     parser.add_argument("--data-id-train", default="demo_train")
     parser.add_argument("--data-test", default="demo_data/splitted_data/test_data.tsv")
     parser.add_argument("--data-id-test", default="demo_test")
-    parser.add_argument("--model-params", default="analyses/model_tuning/demo/model_params.json")
-    parser.add_argument("--model-config", default="analyses/model_tuning/demo/model_config.yaml")
+    parser.add_argument("--model-params", default="analyses/model_tuning/demo/logistic_regression_best_params.json")
+    parser.add_argument("--model-config", default="analyses/model_tuning/demo/logistic_regression_config.yaml")
+    # Model tuning parameters (model-specific settings are in the config files)
+    parser.add_argument("--tuning-config", nargs="+", default=["config/model_tuning/logistic_regression.yaml"])
+    parser.add_argument("--tuning-exclude-columns", nargs="*", default=[])
+    parser.add_argument("--output-tuning", default=None)
+    parser.add_argument("--group-column")
+    parser.add_argument("--scaling", choices=["standard", "minmax", "robust", "none"], default=None)
+    parser.add_argument("--imputation", choices=["mean", "median", "most_frequent"], default=None)
+    parser.add_argument("--cv-folds", type=int, default=None)
+    parser.add_argument("--scoring", default=None)
     parser.add_argument("--output-model", default="analyses/model_evaluation")
     parser.add_argument("--model", default="analyses/model_evaluation/demo/trained_model.joblib")
     parser.add_argument("--predictions", default="analyses/model_evaluation/demo/predictions.tsv")
@@ -305,6 +353,7 @@ def main():
         "run_eda": run_eda,
         "data_processing": data_processing,
         "dataset_splitting": dataset_splitting,
+        "model_tuning": model_tuning,
         "model_evaluation": model_evaluation
     }
 

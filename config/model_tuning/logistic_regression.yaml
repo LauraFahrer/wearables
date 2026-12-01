@@ -1,0 +1,48 @@
+# Model tuning configuration: Logistic Regression
+#
+# Everything model-specific lives here, so bin/model_tuning.py does not need
+# to be changed to tune another model. Copy this file to add a new model.
+
+# Used as output file prefix and as model "type" in the generated config
+name: logistic_regression
+
+# Any scikit-learn compatible classifier, as full import path
+estimator: sklearn.linear_model.LogisticRegression
+
+# Fixed (not tuned) constructor arguments.
+# random_state is set automatically from --seed if the estimator supports it.
+estimator_params:
+  max_iter: 5000
+
+preprocessing:
+  scaling: standard        # standard | minmax | robust | none
+  imputation: median       # mean | median | most_frequent
+
+cross_validation:
+  folds: 5
+  scoring: balanced_accuracy
+
+# Hyperparameter grid for binary targets.
+# Only valid penalty/solver combinations:
+#   liblinear -> l1, l2
+#   lbfgs     -> l2
+param_grid:
+  - C: [0.001, 0.01, 0.1, 1, 10, 100]
+    penalty: [l1, l2]
+    solver: [liblinear]
+    class_weight: [null, balanced]
+  - C: [0.001, 0.01, 0.1, 1, 10, 100]
+    penalty: [l2]
+    solver: [lbfgs]
+    class_weight: [null, balanced]
+
+# Optional: grid used for >= 3 classes (liblinear is binary only -> saga)
+param_grid_multiclass:
+  - C: [0.001, 0.01, 0.1, 1, 10, 100]
+    penalty: [l1, l2]
+    solver: [saga]
+    class_weight: [null, balanced]
+  - C: [0.001, 0.01, 0.1, 1, 10, 100]
+    penalty: [l2]
+    solver: [lbfgs]
+    class_weight: [null, balanced]

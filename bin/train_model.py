@@ -12,11 +12,18 @@ import yaml
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler
+from sklearn.preprocessing import MinMaxScaler, RobustScaler, StandardScaler
 
 
 MODEL_REGISTRY = {
     "logistic_regression": LogisticRegression,
+}
+
+SCALER_REGISTRY = {
+    "standard": StandardScaler,
+    "minmax": MinMaxScaler,
+    "robust": RobustScaler,
+    "none": None,
 }
 
 
@@ -74,12 +81,13 @@ def prepare_data(train_data, model_config):
 
     target_column = config["target_column"]
     sample_id_column = config["sample_id_column"]
+    group_column = config.get("group_column")
 
     # Check required columns
-    required_columns = [
-        target_column,
-        sample_id_column
-    ]
+    required_columns = [target_column]
+    required_columns.extend(
+        column for column in (sample_id_column, group_column) if column
+    )
 
     missing_columns = [
         col for col in required_columns
@@ -165,15 +173,12 @@ def build_model(model_params, model_config):
     )
 
     scaling = preprocessing.get("scaling", "standard")
-
-    if scaling == "standard":
-        scaler = StandardScaler()
-    elif scaling == "none":
-        scaler = "passthrough"
-    else:
+    if scaling not in SCALER_REGISTRY:
         raise ValueError(
             f"Unsupported scaling method: {scaling}"
         )
+    scaler_class = SCALER_REGISTRY[scaling]
+    scaler = scaler_class() if scaler_class is not None else "passthrough"
 
     # Create model
     model = model_class(**model_params)
