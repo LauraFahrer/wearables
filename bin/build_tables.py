@@ -86,6 +86,9 @@ def main():
                                        "prev_error", "prev_rt"]]
     w = w.merge(first, on=["session", "window"])
 
+    # column names expected by the downstream workflows
+    t = t.rename(columns={"subject": "sample_id", "error": "class"})
+    w = w.rename(columns={"subject": "sample_id", "lapse_window": "class"})
     t.to_csv(f"{a.out_dir}/trial_table.csv", index=False)
     w.to_csv(f"{a.out_dir}/window_table.csv", index=False)
     print(f"trial_table: {t.shape}, window_table: {w.shape}")
