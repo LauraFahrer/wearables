@@ -43,6 +43,7 @@ The project supports several different workflows. Currently supported workflows 
     - compute_checksum
     - run_eda
     - dataset_splitting
+    - model_tuning
     - model_evaluation
     
 The parameters required for each workflow are listed in Table XY of section 'Parameters'. For information on workflow-specific parameters, please refer to the corresponding workflow documentation in <${projectDir}/documentation/workflows>.

@@ -1,34 +1,46 @@
 #!/usr/bin/env python3
 
 """
-Model tuning: Logistic Regression
+Model tuning (config driven)
 
-Steps:
+The script itself is model independent. Everything that is specific to a
+model (estimator, hyperparameter grid, preprocessing, CV folds, scoring) is
+read from a YAML config file (see config/model_tuning/*.yaml). To tune a new
+model, add a new config file - this script does not need to be changed.
+Several configs can be passed at once to tune multiple models in one run.
+
+Steps (per model config):
     1. Load the training data (TSV)
-    2. Separate target, sample id (and optional group) columns from features
-    3. Build a pipeline: imputation -> scaling -> logistic regression
+    2. Separate target, sample id, (optional) group and excluded columns from features
+    3. Build a pipeline: imputation -> scaling -> estimator
     4. Hyperparameter search (GridSearchCV) with cross-validation
        (StratifiedGroupKFold if a group column is given, to prevent leakage
        between measurements of the same participant; otherwise StratifiedKFold)
     5. Write the outputs required by the evaluation workflow
 
-Outputs:
-    - <model>_best_params.json   best hyperparameter values (without pipeline prefix)
-    - <model>_config.yaml        model configuration (type, columns, preprocessing)
-    - <model>_cv_results.csv     all tested parameter combinations and their CV scores
-    - <model>_tuning_report.json summary of the tuning run (best score, CV setup, ...)
+Outputs (per model, <name> from the config):
+    - <name>_best_params.json    best hyperparameter values (without pipeline prefix)
+    - <name>_config.yaml         model configuration (type, columns, preprocessing)
+    - <name>_cv_results.csv      all tested parameter combinations and their CV scores
+    - <name>_tuning_report.json  summary of the tuning run (best score, CV setup, ...)
+    - <name>_tuning_config.yaml  copy of the tuning config that was used
+Output (once per run):
+    - model_comparison.csv       best CV score of every tuned model
 """
 
 import argparse
+import importlib
 import json
 import logging
 import os
+import shutil
 import warnings
 from pathlib import Path
 
-# scikit-learn >= 1.8 deprecates the 'penalty' argument in favour of 'l1_ratio'.
-# We keep 'penalty' because the evaluation workflow expects it in the JSON file.
-# Set via env var as well so parallel worker processes inherit the filter.
+# scikit-learn >= 1.8 deprecates the 'penalty' argument of LogisticRegression
+# in favour of 'l1_ratio'. We keep 'penalty' because the evaluation workflow
+# expects it in the JSON file. Set via env var as well so parallel worker
+# processes inherit the filter.
 _PENALTY_FILTER = "ignore::FutureWarning,ignore:Inconsistent values:UserWarning"
 os.environ["PYTHONWARNINGS"] = _PENALTY_FILTER
 warnings.filterwarnings("ignore", category=FutureWarning)
@@ -38,7 +50,6 @@ import pandas as pd
 import yaml
 
 from sklearn.impute import SimpleImputer
-from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import (
     GridSearchCV,
     StratifiedGroupKFold,
@@ -48,7 +59,6 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import MinMaxScaler, RobustScaler, StandardScaler
 
 
-MODEL_TYPE = "logistic_regression"
 STEP_NAME = "model"
 
 SCALERS = {
@@ -60,49 +70,96 @@ SCALERS = {
 
 IMPUTATION_STRATEGIES = ["mean", "median", "most_frequent"]
 
-# Only valid penalty/solver combinations are listed:
-#   liblinear -> l1, l2
-#   lbfgs     -> l2
-#   saga      -> l1, l2 (elasticnet left out to keep the grid small)
-PARAM_GRID = [
-    {
-        "C": [0.001, 0.01, 0.1, 1, 10, 100],
-        "penalty": ["l1", "l2"],
-        "solver": ["liblinear"],
-        "class_weight": [None, "balanced"],
-    },
-    {
-        "C": [0.001, 0.01, 0.1, 1, 10, 100],
-        "penalty": ["l2"],
-        "solver": ["lbfgs"],
-        "class_weight": [None, "balanced"],
-    },
-]
-
-# liblinear only supports binary targets -> for >= 3 classes use saga for l1/l2
-PARAM_GRID_MULTICLASS = [
-    {
-        "C": [0.001, 0.01, 0.1, 1, 10, 100],
-        "penalty": ["l1", "l2"],
-        "solver": ["saga"],
-        "class_weight": [None, "balanced"],
-    },
-    PARAM_GRID[1],
-]
+DEFAULT_PREPROCESSING = {"scaling": "standard", "imputation": "median"}
+DEFAULT_CV = {"folds": 5, "scoring": "balanced_accuracy"}
 
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
 
 
-def load_data(input_file, target_column, sample_id_column, group_column):
+# --------------------------------------------------
+# Config
+# --------------------------------------------------
+
+def load_tuning_config(config_file, args):
+    """
+    Read a tuning config and apply CLI overrides (if given).
+    Returns a dict with resolved settings.
+    """
+
+    with open(config_file, "r", encoding="utf-8") as file:
+        config = yaml.safe_load(file) or {}
+
+    for key in ["name", "estimator", "param_grid"]:
+        if key not in config:
+            raise ValueError(f"'{key}' is missing in tuning config {config_file}.")
+
+    preprocessing = {**DEFAULT_PREPROCESSING, **(config.get("preprocessing") or {})}
+    cross_validation = {**DEFAULT_CV, **(config.get("cross_validation") or {})}
+
+    # CLI arguments override the config (useful for quick experiments)
+    if args.scaling:
+        preprocessing["scaling"] = args.scaling
+    if args.imputation:
+        preprocessing["imputation"] = args.imputation
+    if args.cv_folds:
+        cross_validation["folds"] = args.cv_folds
+    if args.scoring:
+        cross_validation["scoring"] = args.scoring
+
+    if preprocessing["scaling"] not in SCALERS:
+        raise ValueError(
+            f"Unsupported scaling '{preprocessing['scaling']}' in {config_file}. "
+            f"Choose from {list(SCALERS)}."
+        )
+    if preprocessing["imputation"] not in IMPUTATION_STRATEGIES:
+        raise ValueError(
+            f"Unsupported imputation '{preprocessing['imputation']}' in {config_file}. "
+            f"Choose from {IMPUTATION_STRATEGIES}."
+        )
+
+    return {
+        "file": Path(config_file),
+        "name": config["name"],
+        "estimator": config["estimator"],
+        "estimator_params": config.get("estimator_params") or {},
+        "preprocessing": preprocessing,
+        "cross_validation": cross_validation,
+        "param_grid": as_grid_list(config["param_grid"]),
+        "param_grid_multiclass": as_grid_list(config.get("param_grid_multiclass")),
+        "n_jobs": config.get("n_jobs", -1),
+    }
+
+
+def as_grid_list(grid):
+    # Allow a single dict or a list of dicts in the config
+    if grid is None:
+        return None
+    return grid if isinstance(grid, list) else [grid]
+
+
+def import_estimator(path):
+    # "sklearn.linear_model.LogisticRegression" -> class
+    module_name, _, class_name = path.rpartition(".")
+    if not module_name:
+        raise ValueError(f"Estimator must be a full import path, got '{path}'.")
+    module = importlib.import_module(module_name)
+    return getattr(module, class_name)
+
+
+# --------------------------------------------------
+# Data
+# --------------------------------------------------
+
+def load_data(input_file, target_column, sample_id_column, group_column, exclude_columns):
 
     data = pd.read_csv(input_file, sep="\t")
 
     if data.empty:
         raise ValueError("The training dataset is empty.")
 
-    for column in [target_column, sample_id_column, group_column]:
+    for column in [target_column, sample_id_column, group_column, *exclude_columns]:
         if column and column not in data.columns:
             raise ValueError(f"Column '{column}' not found in dataset.")
 
@@ -111,10 +168,10 @@ def load_data(input_file, target_column, sample_id_column, group_column):
     y = data[target_column]
     groups = data[group_column] if group_column else None
 
-    excluded = [c for c in [target_column, sample_id_column, group_column] if c]
-    X = data.drop(columns=excluded)
+    excluded = {c for c in [target_column, sample_id_column, group_column, *exclude_columns] if c}
+    X = data.drop(columns=list(excluded))
 
-    # Logistic regression needs numeric input -> keep numeric features only
+    # Estimators need numeric input -> keep numeric features only
     non_numeric = X.select_dtypes(exclude="number").columns.tolist()
     if non_numeric:
         logger.warning(f"Dropping non-numeric feature columns: {non_numeric}")
@@ -129,17 +186,26 @@ def load_data(input_file, target_column, sample_id_column, group_column):
     return X, y, groups
 
 
-def build_pipeline(scaling, imputation, seed):
+# --------------------------------------------------
+# Tuning
+# --------------------------------------------------
 
-    steps = [("imputer", SimpleImputer(strategy=imputation))]
+def build_pipeline(tuning, seed):
 
-    scaler = SCALERS[scaling]
+    estimator_class = import_estimator(tuning["estimator"])
+    estimator = estimator_class(**tuning["estimator_params"])
+
+    # Set seed for reproducibility if the estimator supports it
+    if "random_state" in estimator.get_params() and "random_state" not in tuning["estimator_params"]:
+        estimator.set_params(random_state=seed)
+
+    steps = [("imputer", SimpleImputer(strategy=tuning["preprocessing"]["imputation"]))]
+
+    scaler = SCALERS[tuning["preprocessing"]["scaling"]]
     if scaler is not None:
         steps.append(("scaler", scaler()))
 
-    steps.append(
-        (STEP_NAME, LogisticRegression(max_iter=5000, random_state=seed))
-    )
+    steps.append((STEP_NAME, estimator))
 
     return Pipeline(steps)
 
@@ -177,108 +243,187 @@ def strip_prefix(params):
     return {key.removeprefix(prefix): value for key, value in params.items()}
 
 
-def write_outputs(search, args, n_splits, n_features):
+def tune_model(tuning, X, y, groups, seed):
 
-    model = MODEL_TYPE
+    pipeline = build_pipeline(tuning, seed)
+    cv, n_splits = build_cv(y, groups, tuning["cross_validation"]["folds"], seed)
+
+    param_grid = tuning["param_grid"]
+    if y.nunique() > 2 and tuning["param_grid_multiclass"]:
+        param_grid = tuning["param_grid_multiclass"]
+
+    search = GridSearchCV(
+        estimator=pipeline,
+        param_grid=prefix_grid(param_grid),
+        scoring=tuning["cross_validation"]["scoring"],
+        cv=cv,
+        n_jobs=tuning["n_jobs"],
+        refit=True,
+        error_score="raise",
+    )
+    search.fit(X, y, groups=groups)
+
+    return search, n_splits
+
+
+# --------------------------------------------------
+# Outputs
+# --------------------------------------------------
+
+def write_outputs(search, tuning, args, n_splits, n_features, output_dir):
+
+    name = tuning["name"]
 
     # 1. Best parameters (JSON) -> read by the evaluation workflow
     best_params = strip_prefix(search.best_params_)
-    with open(f"{model}_best_params.json", "w", encoding="utf-8") as file:
+    with open(output_dir / f"{name}_best_params.json", "w", encoding="utf-8") as file:
         json.dump(best_params, file, indent=4)
 
     # 2. Model configuration (YAML) -> read by the evaluation workflow
     config = {
         "model": {
-            "type": model,
+            "type": name,
+            "estimator": tuning["estimator"],
+            "estimator_params": tuning["estimator_params"],
             "target_column": args.target_column,
             "sample_id_column": args.sample_id_column,
+            "group_column": args.group_column,
+            "exclude_columns": args.exclude_columns,
             "features": {
                 "selection": "all",
             },
-            "preprocessing": {
-                "scaling": args.scaling,
-                "imputation": args.imputation,
-            },
+            "preprocessing": tuning["preprocessing"],
         }
     }
-    with open(f"{model}_config.yaml", "w", encoding="utf-8") as file:
+    with open(output_dir / f"{name}_config.yaml", "w", encoding="utf-8") as file:
         yaml.safe_dump(config, file, sort_keys=False)
 
     # 3. All CV results (CSV)
     cv_results = pd.DataFrame(search.cv_results_)
     cv_results.columns = [c.replace(f"param_{STEP_NAME}__", "param_") for c in cv_results.columns]
     cv_results = cv_results.sort_values("rank_test_score")
-    cv_results.to_csv(f"{model}_cv_results.csv", index=False)
+    cv_results.to_csv(output_dir / f"{name}_cv_results.csv", index=False)
 
     # 4. Summary report (JSON)
     report = {
-        "model": model,
-        "scoring": args.scoring,
+        "model": name,
+        "estimator": tuning["estimator"],
+        "tuning_config": str(tuning["file"]),
+        "input_file": str(args.input_file),
+        "scoring": tuning["cross_validation"]["scoring"],
         "best_cv_score": float(search.best_score_),
         "best_params": best_params,
         "cv_folds": int(n_splits),
         "cv_strategy": "StratifiedGroupKFold" if args.group_column else "StratifiedKFold",
         "group_column": args.group_column,
+        "preprocessing": tuning["preprocessing"],
         "n_features": int(n_features),
         "n_candidates": int(len(cv_results)),
         "seed": args.seed,
     }
-    with open(f"{model}_tuning_report.json", "w", encoding="utf-8") as file:
+    with open(output_dir / f"{name}_tuning_report.json", "w", encoding="utf-8") as file:
         json.dump(report, file, indent=4)
 
-    return best_params
+    # 5. Copy of the used tuning config (documentation / reproducibility)
+    shutil.copyfile(tuning["file"], output_dir / f"{name}_tuning_config.yaml")
+
+    return report
+
+
+# --------------------------------------------------
+# Main
+# --------------------------------------------------
+
+def parse_arguments():
+
+    parser = argparse.ArgumentParser(
+        description="Tune one or more models with cross-validated grid search (config driven)."
+    )
+
+    parser.add_argument("input_file", type=Path)
+    parser.add_argument(
+        "--config", nargs="+", required=True, type=Path,
+        help="One or more tuning config files (YAML), e.g. config/model_tuning/*.yaml",
+    )
+    parser.add_argument("--target-column", default="class")
+    parser.add_argument("--sample-id-column", default="sample_id")
+    parser.add_argument(
+        "--group-column", default=None,
+        help="Column used to group CV folds (e.g. participant id) to prevent leakage.",
+    )
+    parser.add_argument(
+        "--exclude-columns", nargs="*", default=[],
+        help="Additional columns that are not used as features.",
+    )
+    # Optional overrides; if not given, the values from the config are used
+    parser.add_argument("--scaling", choices=list(SCALERS.keys()), default=None)
+    parser.add_argument("--imputation", choices=IMPUTATION_STRATEGIES, default=None)
+    parser.add_argument("--cv-folds", type=int, default=None)
+    parser.add_argument("--scoring", default=None)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--output-dir", type=Path, default=Path("."))
+
+    args = parser.parse_args()
+
+    # Empty strings are treated as "not set"
+    args.group_column = args.group_column or None
+    args.sample_id_column = args.sample_id_column or None
+    args.exclude_columns = [c for c in args.exclude_columns if c]
+
+    return args
 
 
 def main():
 
-    parser = argparse.ArgumentParser(
-        description="Tune a logistic regression model with cross-validated grid search."
-    )
+    args = parse_arguments()
 
-    parser.add_argument("input_file", type=Path)
-    parser.add_argument("--target-column", default="class")
-    parser.add_argument("--sample-id-column", default="sample_id")
-    parser.add_argument("--group-column", default=None)
-    parser.add_argument("--scaling", choices=list(SCALERS.keys()), default="standard")
-    parser.add_argument("--imputation", choices=IMPUTATION_STRATEGIES, default="median")
-    parser.add_argument("--cv-folds", type=int, default=5)
-    parser.add_argument("--scoring", default="balanced_accuracy")
-    parser.add_argument("--seed", type=int, default=42)
+    output_dir = Path(args.output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
 
-    args = parser.parse_args()
+    # Read all configs first, so a broken config fails before any tuning starts
+    tunings = [load_tuning_config(config_file, args) for config_file in args.config]
 
-    # Nextflow passes empty strings for unset params
-    args.group_column = args.group_column or None
-    args.sample_id_column = args.sample_id_column or None
+    names = [tuning["name"] for tuning in tunings]
+    if len(names) != len(set(names)):
+        raise ValueError(f"Model names in the configs must be unique, got {names}.")
 
     X, y, groups = load_data(
         args.input_file,
         args.target_column,
         args.sample_id_column,
         args.group_column,
+        args.exclude_columns,
     )
     logger.info(f"Samples: {len(X)}, features: {X.shape[1]}, classes: {y.nunique()}")
 
-    pipeline = build_pipeline(args.scaling, args.imputation, args.seed)
-    cv, n_splits = build_cv(y, groups, args.cv_folds, args.seed)
+    reports = []
+    for tuning in tunings:
+        logger.info(f"Tuning {tuning['name']} ({tuning['estimator']}) ...")
 
-    param_grid = PARAM_GRID if y.nunique() == 2 else PARAM_GRID_MULTICLASS
+        search, n_splits = tune_model(tuning, X, y, groups, args.seed)
+        report = write_outputs(search, tuning, args, n_splits, X.shape[1], output_dir)
+        reports.append(report)
 
-    search = GridSearchCV(
-        estimator=pipeline,
-        param_grid=prefix_grid(param_grid),
-        scoring=args.scoring,
-        cv=cv,
-        n_jobs=-1,
-        refit=True,
-        error_score="raise",
-    )
-    search.fit(X, y, groups=groups)
+        logger.info(f"Best {report['scoring']}: {report['best_cv_score']:.4f}")
+        logger.info(f"Best parameters: {report['best_params']}")
 
-    best_params = write_outputs(search, args, n_splits, X.shape[1])
+    # Overview over all tuned models
+    comparison = pd.DataFrame(
+        [
+            {
+                "model": r["model"],
+                "scoring": r["scoring"],
+                "best_cv_score": r["best_cv_score"],
+                "cv_folds": r["cv_folds"],
+                "n_candidates": r["n_candidates"],
+                "best_params": json.dumps(r["best_params"]),
+            }
+            for r in reports
+        ]
+    ).sort_values("best_cv_score", ascending=False)
+    comparison.to_csv(output_dir / "model_comparison.csv", index=False)
 
-    logger.info(f"Best {args.scoring}: {search.best_score_:.4f}")
-    logger.info(f"Best parameters: {best_params}")
+    logger.info(f"Model comparison written to {output_dir / 'model_comparison.csv'}")
 
 
 if __name__ == "__main__":
