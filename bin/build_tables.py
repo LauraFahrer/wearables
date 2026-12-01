@@ -49,16 +49,16 @@ def session_features(raw, session):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("export_dir")
-    ap.add_argument("out_dir")
+    ap.add_argument("--input", required=True, help="folder with exported files")
+    ap.add_argument("--output", required=True, help="folder for the output tables")
     ap.add_argument("--window-size", type=int, default=10)
     a = ap.parse_args()
 
-    trials = pd.read_csv(f"{a.export_dir}/trials.csv")
-    meta = pd.read_csv(f"{a.export_dir}/meta.csv")[["session", "subject", "group"]]
+    trials = pd.read_csv(f"{a.input}/trials.csv")
+    meta = pd.read_csv(f"{a.input}/meta.csv")[["session", "subject", "group"]]
 
     feats = pd.concat(
-        session_features(pd.read_parquet(f"{a.export_dir}/raw/session_{s:02d}.parquet"), s)
+        session_features(pd.read_parquet(f"{a.input}/raw/session_{s:02d}.parquet"), s)
         for s in sorted(trials.session.unique()))
 
     t = trials.merge(feats, on=["session", "Trial"]).merge(meta, on="session")
@@ -89,8 +89,8 @@ def main():
     # column names expected by the downstream workflows
     t = t.rename(columns={"subject": "sample_id", "error": "class"})
     w = w.rename(columns={"subject": "sample_id", "lapse_window": "class"})
-    t.to_csv(f"{a.out_dir}/trial_table.csv", index=False)
-    w.to_csv(f"{a.out_dir}/window_table.csv", index=False)
+    t.to_csv(f"{a.output}/trial_table.csv", index=False)
+    w.to_csv(f"{a.output}/window_table.csv", index=False)
     print(f"trial_table: {t.shape}, window_table: {w.shape}")
 
 
