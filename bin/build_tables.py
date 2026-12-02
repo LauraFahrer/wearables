@@ -1,14 +1,13 @@
-"""Build trial- and window-level tables (features + labels) from the exported dataset.
+"""Build the trial table (features + labels) from the exported dataset.
 
 Usage:
-    python build_tables.py --input <EXPORT_DIR> --output <OUTPUT_DIR> [--window-size 10]
+    python build_tables.py --input <EXPORT_DIR> --output <OUTPUT_DIR>
 
 Input (from preprocessing/export_to_files.m):
     trials.csv, meta.csv, raw/session_XX.parquet
 
 Output:
     trial_table.csv   one row per trial (67 sessions x 160 trials = 10,720 rows)
-    window_table.csv  one row per window of --window-size trials
 
 Columns of trial_table.csv
     Identifiers (do not use as model features)
@@ -34,19 +33,10 @@ Columns of trial_table.csv
     Previous trial (behaviour-only baseline)
         prev_error   1 = previous trial was wrong or unanswered
         prev_rt      reaction time of the previous trial in ms
-    Other
-        window       window number within the session (links to window_table.csv)
-
-Columns of window_table.csv
-        class        1 = more errors in this window than in the session's median window
-        sample_id, session, group, window   as above
-        n_errors     number of wrong or unanswered trials in the window
-        share_hard   share of trials in the window with load 2 (the harder condition)
-        eye features and previous-trial features of the window's first trial (see above)
 
 Missing values in the eye features occur when the whole pre-trial window was a blink
-or tracking loss. In the window table they are more frequent because every second window
-starts at the beginning of a block, right after the break and recalibration.
+or tracking loss. gaze_sd_y is missing more often (~10% of trials) because vertical gaze
+was not recorded reliably in some sessions (already the case in the original dataset).
 """
 import argparse
 import numpy as np
@@ -103,7 +93,6 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--input", required=True, help="folder with exported files")
     ap.add_argument("--output", required=True, help="folder for the output tables")
-    ap.add_argument("--window-size", type=int, default=10)
     a = ap.parse_args()
 
     trials = pd.read_csv(f"{a.input}/trials.csv")
@@ -127,29 +116,13 @@ def main():
     t["prev_error"] = t.groupby("session")["class"].shift(1)  # behaviour-only baseline feature
     t["prev_rt"] = t.groupby("session").rtime.shift(1)
 
-    # window-level labels: windows never cross 20-trial blocks if size divides 20
-    n = a.window_size
-    t["window"] = (t.trial - 1) // n
-    w = (t.groupby(["session", "window"])
-          .agg(sample_id=("sample_id", "first"), group=("group", "first"),
-               n_errors=("class", "sum"), share_hard=("load", lambda x: (x == 2).mean()))
-          .reset_index())
-    # lapse window = more errors than this session's median window (relative to the child)
-    w["class"] = (w.n_errors > w.groupby("session").n_errors.transform("median")).astype(int)
-    # features of the window = pre-trial features of its first trial
-    first = t[(t.trial - 1) % n == 0][["session", "window"] + EYE_FEATURES + ["prev_error", "prev_rt"]]
-    w = w.merge(first, on=["session", "window"])
-
     # column order: label and identifiers first, then the rest
     t = t[["class", "sample_id", "trial", "session", "group",
            "perform", "rtime", "no_response", "load", "distractor"]
-          + EYE_FEATURES + ["prev_error", "prev_rt", "window"]]
-    w = w[["class", "sample_id", "window", "session", "group", "n_errors", "share_hard"]
           + EYE_FEATURES + ["prev_error", "prev_rt"]]
 
     t.to_csv(f"{a.output}/trial_table.csv", index=False)
-    w.to_csv(f"{a.output}/window_table.csv", index=False)
-    print(f"trial_table: {t.shape}, window_table: {w.shape}")
+    print(f"trial_table: {t.shape}")
 
 
 if __name__ == "__main__":

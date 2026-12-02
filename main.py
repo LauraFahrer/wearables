@@ -122,15 +122,14 @@ def eda_pca(data_file, excl_columns, n_components, output):
         ]
     )
 
-def process_data(script, input_dir, output, window_size):
+def process_data(script, input_dir, output):
     run_step(
-         script,
-          [
-             "--input", input_dir,
-              "--output", output,
-             "--window-size", window_size
+        script,
+        [
+            "--input", input_dir,
+            "--output", output
         ]
-     )
+    )
 
 def splitting_data(data_file, dataset_id, test_size, seed, output):
     run_step(
@@ -206,11 +205,11 @@ def run_eda(args):
 
 
 def data_processing(args):
-    # python main.py --workflow data_processing --input-dir <EXPORT_DIR> --processing-script <SCRIPT_IN_BIN> --window-size <optional: WINDOW_SIZE>
-    # Every processing script must accept --input, --output and --window-size.
+    # python main.py --workflow data_processing --input-dir <EXPORT_DIR> --processing-script <SCRIPT_IN_BIN>
+    # Every processing script must accept --input and --output.
 
     output_processing = create_output_dir("data_processing")
-    process_data(args.processing_script, args.input_dir, output_processing, args.window_size)
+    process_data(args.processing_script, args.input_dir, output_processing)
 
 
 def dataset_splitting(args):
@@ -343,7 +342,6 @@ def main():
     parser.add_argument("--predictions", default="analyses/model_evaluation/demo/predictions.tsv")
     parser.add_argument("--processing-script", default="build_tables.py")
     parser.add_argument("--input-dir", default="data/pupil_adhd_data/export")
-    parser.add_argument("--window-size", type=int, default=10)
 
     args = parser.parse_args()
 
