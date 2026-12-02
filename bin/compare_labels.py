@@ -21,7 +21,7 @@ Chance comparison:
     errors cluster in time, which is what we expect if attention fluctuates.
 
 Uses the same lapse_label function as build_tables.py, so the numbers match the
-labels in trial_table.csv. Only describes the labels, no model is trained.
+labels in trial_table.tsv. Only describes the labels, no model is trained.
 """
 import argparse
 from pathlib import Path

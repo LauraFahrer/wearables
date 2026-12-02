@@ -8,8 +8,9 @@ Input (from preprocessing/export_to_files.m):
     trials.csv, meta.csv, raw/session_XX.parquet
 
 Output:
-    trial_table.csv   one row per trial (67 sessions x 160 trials minus the last
-                      lapse-trials - 1 trials of each session, which have no complete label)
+    trial_table.tsv   one row per trial, tab-separated (as expected by the downstream workflows):
+                      67 sessions x 160 trials, minus the last lapse-trials - 1 trials of
+                      each session, which have no complete label
 
 Label (class)
     Looks at the next --lapse-trials trials (the current trial and the ones after it).
@@ -22,7 +23,7 @@ Label (class)
     The eye features come from before the current trial, so the model predicts
     an upcoming stretch of errors. Stretches can cross the break between two blocks.
 
-Columns of trial_table.csv
+Columns of trial_table.tsv
     Identifiers (do not use as model features)
         class        label: 1 = attention lapse (see "Label" above), 0 = no lapse
         sample_id    child ID; the on- and off-medication sessions of a child share it
@@ -176,7 +177,7 @@ def main():
            "perform", "rtime", "no_response", "load", "distractor"]
           + EYE_FEATURES + ["prev_error", "prev_rt"]]
 
-    t.to_csv(f"{a.output}/trial_table.csv", index=False)
+    t.to_csv(f"{a.output}/trial_table.tsv", sep="\t", index=False)
     print(f"trial_table: {t.shape}")
 
 
