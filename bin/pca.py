@@ -27,6 +27,7 @@ Outputs:
 import argparse
 import json
 import logging
+import ast
 from pathlib import Path
 from datetime import datetime
 
@@ -555,16 +556,28 @@ def main():
         class_column = "class" if "class" in df.columns else None
 
         # Exclude the class label and user-defined columns from PCA.
-        excluded = list(args.exclude_columns)
+        excluded = args.exclude_columns
+
+        #print(type(excluded_list))
+        #print(excluded_list)
+
+        #excluded = []
+
+        #for e_1 in excluded_list:
+                #excluded.append(e_1)
 
         if class_column is not None:
             excluded.append(class_column)
+
+        print("List of excluded features:", excluded)
 
         # Select numerical features.
         X = select_features(
             df,
             excluded,
         )
+
+        print(X)
 
         # Extract class labels for the PCA visualizations and score table.
         labels = None

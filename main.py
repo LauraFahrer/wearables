@@ -104,7 +104,7 @@ def eda_feature_analysis(data_file, class_type, excl_columns, corr_threshold, ou
         [
             "--input", data_file,
             "--class-type", class_type,
-            "--exclude-columns", excl_columns,
+            "--exclude-columns", *excl_columns,
             "--correlation_threshold", corr_threshold,
             "--output", output
         ]
@@ -116,7 +116,7 @@ def eda_pca(data_file, excl_columns, n_components, output):
 
         [
             "--input", data_file,
-            "--exclude-columns", excl_columns,
+            "--exclude-columns", *excl_columns,
             "--n-components", n_components,
             "--output", output
         ]
@@ -318,8 +318,8 @@ def main():
     parser.add_argument("--class-column", default="class")
     parser.add_argument("--participant-column", default="sample_id")
     parser.add_argument("--class-type", default="classification")
-    parser.add_argument("--excl_columns", default=[])
-    parser.add_argument("--corr_threshold", default=0.90)
+    parser.add_argument("--excl-columns", nargs="*", default=[])
+    parser.add_argument("--corr-threshold", default=0.90)
     parser.add_argument("--n-components", default=3)
     parser.add_argument("--test-size", type=float, default=0.2)
     parser.add_argument("--seed", type=int, default=42)
