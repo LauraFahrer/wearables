@@ -19,7 +19,7 @@ def split_data(
 
     # Read dataset
     with open(input_file, "r", newline="", encoding="utf-8") as file:
-        reader = csv.DictReader(file, delimiter="\t")
+        reader = csv.DictReader(file, delimiter=",")
         fieldnames = reader.fieldnames
         rows = list(reader)
 
@@ -29,55 +29,52 @@ def split_data(
     if not 0 < test_size < 1:
         raise ValueError("test_size must be between 0 and 1.")
 
-    # Automatically detect group column
-    group_column = "group" if "group" in fieldnames else None
+    # Automatically detect subject column
+    group_column = "sample_id" if "sample_id" in fieldnames else None
 
-    # Split data
-    if group_column:
-        groups = {}
+    if group_column is None:
+        raise ValueError(
+            "The dataset must contain a 'sample_id' column."
+        )
 
-        for index, row in enumerate(rows):
-            group = row[group_column]
-            groups.setdefault(group, []).append(index)
+    # Split data by subject
+    groups = {}
 
-        if len(groups) < 2:
-            raise ValueError(
-                "At least two different groups are required."
-            )
+    for index, row in enumerate(rows):
+        sample_id = row[group_column]
+        groups.setdefault(sample_id, []).append(index)
 
-        group_names = list(groups.keys())
-        rng.shuffle(group_names)
+    if len(groups) < 2:
+        raise ValueError(
+            "At least two different sample IDs are required."
+        )
 
-        target_test_rows = round(len(rows) * test_size)
+    group_names = list(groups.keys())
+    rng.shuffle(group_names)
 
-        test_groups = set()
-        current_test_rows = 0
+    target_test_rows = round(len(rows) * test_size)
 
-        for group in group_names:
-            current_distance = abs(
-                current_test_rows - target_test_rows
-            )
-            new_distance = abs(
-                current_test_rows + len(groups[group])
-                - target_test_rows
-            )
+    test_groups = set()
+    current_test_rows = 0
 
-            if new_distance < current_distance:
-                test_groups.add(group)
-                current_test_rows += len(groups[group])
+    for group in group_names:
+        current_distance = abs(
+            current_test_rows - target_test_rows
+        )
+        new_distance = abs(
+            current_test_rows + len(groups[group])
+            - target_test_rows
+        )
 
-        test_indices = {
-            index
-            for group in test_groups
-            for index in groups[group]
-        }
+        if new_distance < current_distance:
+            test_groups.add(group)
+            current_test_rows += len(groups[group])
 
-    else:
-        indices = list(range(len(rows)))
-        rng.shuffle(indices)
-
-        n_test = round(len(rows) * test_size)
-        test_indices = set(indices[:n_test])
+    test_indices = {
+        index
+        for group in test_groups
+        for index in groups[group]
+    }
 
     # Keep original row order within each split
     train_rows = [
