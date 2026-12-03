@@ -10,22 +10,25 @@ Label (--label):
     error  1 = this trial was answered wrongly or not at all (computed from perform). Default.
     class  the label column of the table (e.g. at least 3 errors in the next 5 trials)
 
-Models (both logistic regression, same settings):
+Models (all logistic regression, same settings):
     baseline      load, trial number, error and reaction time of the previous trial
-    baseline+eye  baseline + pupil size before the trial (trend over the session removed),
-                  pupil size squared (lapses expected at low and high arousal), pupil slope,
-                  share of missing pupil data, blink count, horizontal gaze variability
+    eye only      pupil size before the trial (trend over the session removed), pupil size
+                  squared (lapses expected at low and high arousal), pupil slope, share of
+                  missing pupil data, blink count, horizontal gaze variability.
+                  This is what real glasses could use: they do not know the task or the answers.
+    baseline+eye  both together: do eye features add anything to behaviour?
 
 Evaluation:
     Leave-one-child-out: each child is predicted by a model trained on all other children.
     AUROC is computed per child (can the model tell this child's error trials from their
-    correct trials?), then compared between the two models with a Wilcoxon signed-rank test.
+    correct trials?). Wilcoxon signed-rank tests: eye only vs. chance (0.5), and
+    baseline+eye vs. baseline.
 
 Output:
-    auroc_per_child.csv  AUROC of both models for every child
+    auroc_per_child.csv  AUROC of all three models for every child
     coefficients.csv     standardised coefficients of the eye model, fitted on all data
     summary.txt          mean AUROC of both models and test result
-    auroc_per_child.png  baseline vs. eye model, one dot per child
+    auroc_per_child.png  AUROC per child for the three models, and baseline vs. baseline+eye
 
 Note: the pupil trend is removed per session using all trials of that session. This is
 fine for this offline analysis, but a real-time system could only use past trials.
@@ -94,7 +97,30 @@ def leave_one_child_out(t, label, features, seed):
 
 
 def plot(res, path):
-    fig, ax = plt.subplots(figsize=(6, 6))
+    fig, (left, ax) = plt.subplots(1, 2, figsize=(12, 6), gridspec_kw={"width_ratios": [1, 1]})
+
+    # left: AUROC per child for the three models
+    models = [("auroc_baseline", "baseline"), ("auroc_eye_only", "eye only"), ("auroc_eye", "baseline\n+ eye")]
+    rng = np.random.default_rng(0)
+    for i, (col, _) in enumerate(models):
+        for g in sorted(res.group.unique()):
+            d = res[res.group == g]
+            left.scatter(i + rng.uniform(-0.12, 0.12, len(d)), d[col], s=30,
+                         color=GROUP_COLORS.get(g, "#666666"), edgecolor="white", linewidth=1,
+                         label=GROUP_NAMES.get(g, str(g)) if i == 0 else None, zorder=3)
+        left.hlines(res[col].mean(), i - 0.25, i + 0.25, color="#191919", linewidth=2, zorder=4)
+        left.text(i + 0.28, res[col].mean(), f"{res[col].mean():.3f}", va="center", fontsize=9)
+    left.axhline(0.5, color="#999999", linewidth=1, linestyle="--", zorder=1)
+    left.text(2.45, 0.5, "chance", va="bottom", ha="right", fontsize=8, color="#666666")
+    left.set_xticks(range(len(models)), [m[1] for m in models])
+    left.set_xlim(-0.5, 2.6)
+    left.set_ylabel("AUROC per child")
+    left.set_title("AUROC per child (line = mean)", loc="left", fontsize=10)
+    left.legend(frameon=False, loc="upper left", fontsize=9)
+    for side in ("top", "right"):
+        left.spines[side].set_visible(False)
+
+    # right: baseline vs. baseline + eye
     for g in sorted(res.group.unique()):
         d = res[res.group == g]
         ax.scatter(d.auroc_baseline, d.auroc_eye, s=40, color=GROUP_COLORS.get(g, "#666666"),
@@ -132,13 +158,15 @@ def main():
     t = add_features(t).reset_index(drop=True)
 
     base = leave_one_child_out(t, a.label, BASELINE, a.seed)
+    eye_only = leave_one_child_out(t, a.label, EYE, a.seed)
     eye = leave_one_child_out(t, a.label, BASELINE + EYE, a.seed)
-    res = pd.DataFrame({"auroc_baseline": base, "auroc_eye": eye}).dropna()
+    res = pd.DataFrame({"auroc_baseline": base, "auroc_eye_only": eye_only, "auroc_eye": eye}).dropna()
     res.index.name = "sample_id"
     diagnosis = (t.groupby("sample_id").group.max() > 0).astype(int).rename("group")
     res = res.reset_index().merge(diagnosis.reset_index(), on="sample_id")
     res["difference"] = res.auroc_eye - res.auroc_baseline
     test = wilcoxon(res.auroc_eye, res.auroc_baseline)
+    test_eye_only = wilcoxon(res.auroc_eye_only - 0.5)
 
     # coefficients of the eye model on all data (standardised features -> comparable sizes)
     full = make_model(a.seed).fit(t[BASELINE + EYE], t[a.label])
@@ -157,13 +185,16 @@ def main():
         f"Children evaluated: {len(res)}",
         "",
         f"Mean AUROC per child, baseline:      {res.auroc_baseline.mean():.3f} (SD {res.auroc_baseline.std():.3f})",
+        f"Mean AUROC per child, eye only:      {res.auroc_eye_only.mean():.3f} (SD {res.auroc_eye_only.std():.3f})",
         f"Mean AUROC per child, baseline+eye:  {res.auroc_eye.mean():.3f} (SD {res.auroc_eye.std():.3f})",
-        f"Difference (eye - baseline):         {res.difference.mean():+.3f}, "
-        f"better for {(res.difference > 0).sum()} of {len(res)} children",
-        f"Wilcoxon signed-rank test:           p = {test.pvalue:.3f}",
         "",
-        "Mean AUROC per diagnosis (baseline / baseline+eye):",
-        *[f"  {GROUP_NAMES.get(g, g)}: {d.auroc_baseline.mean():.3f} / {d.auroc_eye.mean():.3f}"
+        f"Eye only vs. chance (0.5):           above chance for {(res.auroc_eye_only > 0.5).sum()} of {len(res)} children, "
+        f"Wilcoxon p = {test_eye_only.pvalue:.3f}",
+        f"Baseline+eye vs. baseline:           {res.difference.mean():+.3f}, "
+        f"better for {(res.difference > 0).sum()} of {len(res)} children, Wilcoxon p = {test.pvalue:.3f}",
+        "",
+        "Mean AUROC per diagnosis (baseline / eye only / baseline+eye):",
+        *[f"  {GROUP_NAMES.get(g, g)}: {d.auroc_baseline.mean():.3f} / {d.auroc_eye_only.mean():.3f} / {d.auroc_eye.mean():.3f}"
           for g, d in res.groupby("group")],
         "",
         "Coefficients of the eye model (standardised):",
