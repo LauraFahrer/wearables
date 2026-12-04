@@ -122,15 +122,18 @@ def eda_pca(data_file, excl_columns, n_components, output):
         ]
     )
 
-def process_data(script, input_dir, output, window_size):
-    run_step(
-         script,
-          [
-             "--input", input_dir,
-              "--output", output,
-             "--window-size", window_size
-        ]
-     )
+def process_data(script, input_dir, output, lapse_trials=None, lapse_min_errors=None, lapse_rule=None):
+    arguments = ["--input", input_dir, "--output", output]
+
+    # Optional label parameters, only passed if set (otherwise the script defaults apply)
+    if lapse_trials is not None:
+        arguments += ["--lapse-trials", lapse_trials]
+    if lapse_min_errors is not None:
+        arguments += ["--lapse-min-errors", lapse_min_errors]
+    if lapse_rule is not None:
+        arguments += ["--lapse-rule", lapse_rule]
+
+    run_step(script, arguments)
 
 def splitting_data(data_file, dataset_id, test_size, seed, output):
     run_step(
@@ -206,11 +209,14 @@ def run_eda(args):
 
 
 def data_processing(args):
-    # python main.py --workflow data_processing --input-dir <EXPORT_DIR> --processing-script <SCRIPT_IN_BIN> --window-size <optional: WINDOW_SIZE>
-    # Every processing script must accept --input, --output and --window-size.
+    # python main.py --workflow data_processing --input-dir <EXPORT_DIR> --processing-script <SCRIPT_IN_BIN> \
+    #   --lapse-trials <optional: N_TRIALS> --lapse-min-errors <optional: MIN_ERRORS> \
+    #   --lapse-rule <optional: count | consecutive>
+    # Every processing script must accept --input and --output.
 
     output_processing = create_output_dir("data_processing")
-    process_data(args.processing_script, args.input_dir, output_processing, args.window_size)
+    process_data(args.processing_script, args.input_dir, output_processing,
+                 args.lapse_trials, args.lapse_min_errors, args.lapse_rule)
 
 
 def dataset_splitting(args):
@@ -341,9 +347,11 @@ def main():
     parser.add_argument("--output-model", default="analyses/model_evaluation")
     parser.add_argument("--model", default="analyses/model_evaluation/demo/trained_model.joblib")
     parser.add_argument("--predictions", default="analyses/model_evaluation/demo/predictions.tsv")
-    parser.add_argument("--processing-script", default="build_tables.py")
+    parser.add_argument("--processing-script", default="data_processing/version_1.py")
     parser.add_argument("--input-dir", default="data/pupil_adhd_data/export")
-    parser.add_argument("--window-size", type=int, default=10)
+    parser.add_argument("--lapse-trials", type=int, default=None)
+    parser.add_argument("--lapse-min-errors", type=int, default=None)
+    parser.add_argument("--lapse-rule", choices=["count", "consecutive"], default=None)
 
     args = parser.parse_args()
 

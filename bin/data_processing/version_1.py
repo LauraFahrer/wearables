@@ -1,18 +1,31 @@
-"""Build trial- and window-level tables (features + labels) from the exported dataset.
+"""Build the trial table (features + labels) from the exported dataset.
 
 Usage:
-    python build_tables.py --input <EXPORT_DIR> --output <OUTPUT_DIR> [--window-size 10]
+    python bin/data_processing/version_1.py --input <EXPORT_DIR> --output <OUTPUT_DIR> \
+        [--lapse-trials 5] [--lapse-min-errors 3] [--lapse-rule count|consecutive]
 
 Input (from preprocessing/export_to_files.m):
     trials.csv, meta.csv, raw/session_XX.parquet
 
 Output:
-    trial_table.csv   one row per trial (67 sessions x 160 trials = 10,720 rows)
-    window_table.csv  one row per window of --window-size trials
+    trial_table.tsv   one row per trial, tab-separated (as expected by the downstream workflows):
+                      67 sessions x 160 trials, minus the last lapse-trials - 1 trials of
+                      each session, which have no complete label
 
-Columns of trial_table.csv
+Label (class)
+    Looks at the next --lapse-trials trials (the current trial and the ones after it).
+    A trial counts as an error if it was answered wrongly or not at all.
+    --lapse-rule count        class = 1 if at least --lapse-min-errors of these trials
+                              are errors (anywhere in the stretch). Default.
+    --lapse-rule consecutive  class = 1 if at least --lapse-min-errors errors occur
+                              in a row within these trials.
+    Default: at least 3 errors in the next 5 trials (count).
+    The eye features come from before the current trial, so the model predicts
+    an upcoming stretch of errors. Stretches can cross the break between two blocks.
+
+Columns of trial_table.tsv
     Identifiers (do not use as model features)
-        class        label: 1 = wrong answer or no answer, 0 = correct
+        class        label: 1 = attention lapse (see "Label" above), 0 = no lapse
         sample_id    child ID; the on- and off-medication sessions of a child share it
         trial        trial number within the session (1-160)
         session      session number (1-67); a child can have two sessions
@@ -34,19 +47,10 @@ Columns of trial_table.csv
     Previous trial (behaviour-only baseline)
         prev_error   1 = previous trial was wrong or unanswered
         prev_rt      reaction time of the previous trial in ms
-    Other
-        window       window number within the session (links to window_table.csv)
-
-Columns of window_table.csv
-        class        1 = more errors in this window than in the session's median window
-        sample_id, session, group, window   as above
-        n_errors     number of wrong or unanswered trials in the window
-        share_hard   share of trials in the window with load 2 (the harder condition)
-        eye features and previous-trial features of the window's first trial (see above)
 
 Missing values in the eye features occur when the whole pre-trial window was a blink
-or tracking loss. In the window table they are more frequent because every second window
-starts at the beginning of a block, right after the break and recalibration.
+or tracking loss. gaze_sd_y is missing more often (~10% of trials) because vertical gaze
+was not recorded reliably in some sessions (already the case in the original dataset).
 """
 import argparse
 import numpy as np
@@ -66,6 +70,30 @@ def zero_runs(mask):
     """Lengths of consecutive True runs in a boolean array."""
     d = np.diff(np.r_[0, mask.astype(int), 0])
     return np.where(d == -1)[0] - np.where(d == 1)[0]
+
+
+def lapse_label(errors, n, k, rule):
+    """Label for each trial of one session, based on the next n trials (current one included).
+
+    errors: 0/1 array, one value per trial in order.
+    rule 'count': 1 if at least k of the n trials are errors.
+    rule 'consecutive': 1 if there is a run of at least k errors in a row within the n trials.
+    The last n - 1 trials get NaN because fewer than n trials follow.
+    """
+    errors = np.asarray(errors, dtype=int)
+    labels = np.full(len(errors), np.nan)
+    if len(errors) < n:
+        return labels
+    if rule == "count":
+        # number of errors in each stretch of n trials
+        labels[:len(errors) - n + 1] = np.convolve(errors, np.ones(n, dtype=int), "valid") >= k
+    else:
+        # run[j] = True if trials j .. j+k-1 are all errors
+        run = np.convolve(errors, np.ones(k, dtype=int), "valid") == k
+        # a stretch i .. i+n-1 contains such a run if one starts at i .. i+n-k
+        windows = np.lib.stride_tricks.sliding_window_view(run, n - k + 1)
+        labels[:len(errors) - n + 1] = windows.any(axis=1)
+    return labels
 
 
 def session_features(raw, session):
@@ -103,8 +131,15 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--input", required=True, help="folder with exported files")
     ap.add_argument("--output", required=True, help="folder for the output tables")
-    ap.add_argument("--window-size", type=int, default=10)
+    ap.add_argument("--lapse-trials", type=int, default=5,
+                    help="number of trials (current + following) that are checked for errors")
+    ap.add_argument("--lapse-min-errors", type=int, default=3,
+                    help="minimum number of errors among these trials to count as a lapse")
+    ap.add_argument("--lapse-rule", choices=["count", "consecutive"], default="count",
+                    help="count: errors anywhere in the stretch; consecutive: errors in a row")
     a = ap.parse_args()
+    if not 1 <= a.lapse_min_errors <= a.lapse_trials:
+        ap.error("--lapse-min-errors must be between 1 and --lapse-trials")
 
     trials = pd.read_csv(f"{a.input}/trials.csv")
     trials.columns = trials.columns.str.lower()
@@ -120,36 +155,30 @@ def main():
     t = t.rename(columns={"subject": "sample_id"})
     t["group"] = t.group.map(GROUP_CODES)
 
-    # trial-level labels
+    t = t.sort_values(["session", "trial"]).reset_index(drop=True)
+
+    # outcome of each single trial
     t["no_response"] = t.perform.isna().astype(int)
-    t["class"] = (t.perform != 1).astype(int)                 # wrong or no response
+    error = (t.perform != 1).astype(int)                      # 1 = wrong or no response
     t["perform"] = t.perform.astype("Int64")                  # integer, empty = no answer
-    t["prev_error"] = t.groupby("session")["class"].shift(1)  # behaviour-only baseline feature
+
+    # behaviour-only baseline features (previous trial)
+    t["prev_error"] = error.groupby(t.session).shift(1)
     t["prev_rt"] = t.groupby("session").rtime.shift(1)
 
-    # window-level labels: windows never cross 20-trial blocks if size divides 20
-    n = a.window_size
-    t["window"] = (t.trial - 1) // n
-    w = (t.groupby(["session", "window"])
-          .agg(sample_id=("sample_id", "first"), group=("group", "first"),
-               n_errors=("class", "sum"), share_hard=("load", lambda x: (x == 2).mean()))
-          .reset_index())
-    # lapse window = more errors than this session's median window (relative to the child)
-    w["class"] = (w.n_errors > w.groupby("session").n_errors.transform("median")).astype(int)
-    # features of the window = pre-trial features of its first trial
-    first = t[(t.trial - 1) % n == 0][["session", "window"] + EYE_FEATURES + ["prev_error", "prev_rt"]]
-    w = w.merge(first, on=["session", "window"])
+    # label: look at the current trial and the following ones (within the session)
+    n, k = a.lapse_trials, a.lapse_min_errors
+    lapse = error.groupby(t.session).transform(lambda e: lapse_label(e.values, n, k, a.lapse_rule))
+    t = t[lapse.notna()].copy()                               # last n - 1 trials have no complete label
+    t["class"] = lapse[lapse.notna()].astype(int)
 
     # column order: label and identifiers first, then the rest
     t = t[["class", "sample_id", "trial", "session", "group",
            "perform", "rtime", "no_response", "load", "distractor"]
-          + EYE_FEATURES + ["prev_error", "prev_rt", "window"]]
-    w = w[["class", "sample_id", "window", "session", "group", "n_errors", "share_hard"]
           + EYE_FEATURES + ["prev_error", "prev_rt"]]
 
-    t.to_csv(f"{a.output}/trial_table.csv", index=False)
-    w.to_csv(f"{a.output}/window_table.csv", index=False)
-    print(f"trial_table: {t.shape}, window_table: {w.shape}")
+    t.to_csv(f"{a.output}/trial_table.tsv", sep="\t", index=False)
+    print(f"trial_table: {t.shape}")
 
 
 if __name__ == "__main__":
