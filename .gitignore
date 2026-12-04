@@ -9,7 +9,6 @@ __pycache__/
 
 # Data
 data/
-data/datasets.yml
 demo_data/splitted_data/
 
 # Testdata

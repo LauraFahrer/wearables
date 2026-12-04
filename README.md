@@ -31,7 +31,7 @@ https://link.springer.com/book/10.1007/978-3-031-39355-6
 
 Whenever a analysis should be performed with a new dataset, the compute_checksum workflow must be executed first. This is necessary because the input validation process performs a checksum verification at the beginning of every other workflow to ensure data integrity.
 
-To register a new dataset, add its dataset ID <DATASET_ID> and filename <DATASET> manually to datasets.yml configuration file as shown below. The compute_checksum workflow calculates a hashsum value and adds it directly to the datasets.yml.
+To register a new dataset, add its dataset ID <DATASET_ID> and filename <DATASET> manually to data/datasets.yml configuration file as shown below. The compute_checksum workflow calculates a hashsum value and adds it directly to the datasets.yml.
 
     datasets:
         <DATASET_ID>:
