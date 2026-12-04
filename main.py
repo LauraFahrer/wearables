@@ -347,7 +347,7 @@ def main():
     parser.add_argument("--output-model", default="analyses/model_evaluation")
     parser.add_argument("--model", default="analyses/model_evaluation/demo/trained_model.joblib")
     parser.add_argument("--predictions", default="analyses/model_evaluation/demo/predictions.tsv")
-    parser.add_argument("--processing-script", default="build_tables.py")
+    parser.add_argument("--processing-script", default="data_processing/version_1.py")
     parser.add_argument("--input-dir", default="data/pupil_adhd_data/export")
     parser.add_argument("--lapse-trials", type=int, default=None)
     parser.add_argument("--lapse-min-errors", type=int, default=None)

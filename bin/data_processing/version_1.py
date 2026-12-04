@@ -1,7 +1,7 @@
 """Build the trial table (features + labels) from the exported dataset.
 
 Usage:
-    python build_tables.py --input <EXPORT_DIR> --output <OUTPUT_DIR> \
+    python bin/data_processing/version_1.py --input <EXPORT_DIR> --output <OUTPUT_DIR> \
         [--lapse-trials 5] [--lapse-min-errors 3] [--lapse-rule count|consecutive]
 
 Input (from preprocessing/export_to_files.m):
