@@ -20,7 +20,7 @@ Chance comparison:
     If a rule finds clearly more lapses in the real order than in the shuffled order,
     errors cluster in time, which is what we expect if attention fluctuates.
 
-Uses the same lapse_label function as build_tables.py, so the numbers match the
+Uses the same lapse_label function as data_processing/version_1.py, so the numbers match the
 labels in trial_table.tsv. Only describes the labels, no model is trained.
 """
 import argparse
@@ -32,7 +32,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from build_tables import lapse_label       # same label definition as the pipeline
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent / "data_processing"))
+from version_1 import lapse_label          # same label definition as the pipeline
 
 # Rules to compare: (rule, number of trials, minimum errors)
 RULES = [
