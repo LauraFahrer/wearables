@@ -47,6 +47,20 @@ Columns of trial_table.tsv
     Previous trial (behaviour-only baseline)
         prev_error   1 = previous trial was wrong or unanswered
         prev_rt      reaction time of the previous trial in ms
+    Eye features of the whole previous trial (still before the current trial starts)
+        Pupil responses are relative to the pupil size before that trial (its pupil_mean),
+        so they measure the reaction to the task, not the general level.
+        prev_pupil_encoding  mean pupil response while the three memory arrays were shown
+        prev_pupil_probe     largest pupil response 0.5-2 s after the probe appeared
+                             (the question "was a dot here?"; cf. Wainstein et al. 2017)
+        prev_missing_share   share of samples without pupil data during the previous trial
+        prev_blink_count     number of gaps in the pupil signal >= 50 ms during the previous trial
+        prev_gaze_sd_x       standard deviation of horizontal gaze while the arrays were shown
+        prev_load            memory load of the previous trial (controls for task difficulty)
+        prev_distractor      distractor type of the previous trial (the images differ in
+                             brightness, which changes the pupil independently of attention)
+        All prev_ features are empty for the first trial of a session and for the first trial
+        after a break between blocks (more than 20 s since the previous trial started).
 
 Missing values in the eye features occur when the whole pre-trial window was a blink
 or tracking loss. gaze_sd_y is missing more often (~10% of trials) because vertical gaze
@@ -59,11 +73,15 @@ import pandas as pd
 FIX_MS = 500     # fixation period directly before the first memory array
 PRE_MS = 1500    # whole gap between previous trial and first memory array (~1533 ms)
 BLINK_MIN_MS = 50
+PROBE_WINDOW_MS = (500, 2000)  # window after probe onset for the pupil response
+MAX_GAP_MS = 20000             # longer gap between two trial starts = break between blocks
 
 GROUP_CODES = {"Ctrl": 0, "off-ADHD": 1, "on-ADHD": 2}
 
 EYE_FEATURES = ["pupil_mean", "pupil_slope", "missing_share", "blink_count",
                 "gaze_sd_x", "gaze_sd_y"]
+PREV_TRIAL_EYE_FEATURES = ["prev_pupil_encoding", "prev_pupil_probe", "prev_missing_share",
+                           "prev_blink_count", "prev_gaze_sd_x"]
 
 
 def zero_runs(mask):
@@ -106,6 +124,7 @@ def session_features(raw, session):
     onsets = mem[::3]                                         # first of three memory arrays = trial start
     assert len(onsets) == 160, f"session {session}: {len(onsets)} trial onsets"
 
+    events = raw.index[raw.event > 0]
     rows = []
     for k, i in enumerate(onsets):
         fix = raw.iloc[max(i - FIX_MS, 0):i]                  # fixation window
@@ -113,18 +132,47 @@ def session_features(raw, session):
         valid = fix.pupil_z.notna()
         y = fix.pupil_z[valid].values
         runs = zero_runs(pre.pupil_z.isna().values)
+        baseline = y.mean() if len(y) else np.nan
+
+        # this trial itself: from the first memory array until the fixation of the next trial
+        end = onsets[k + 1] - FIX_MS if k + 1 < len(onsets) else min(i + 8000, len(raw))
+        trial_events = events[(events >= i) & (events < end)]
+        codes = raw.event[trial_events]
+        distractor = trial_events[codes.isin([3, 4, 5, 6]).values]
+        probe = trial_events[(codes == 7).values]
+        whole = raw.iloc[i:end]
+        encoding = raw.iloc[i:distractor[0]] if len(distractor) else whole.iloc[:0]
+        probe_win = (raw.iloc[probe[0] + PROBE_WINDOW_MS[0]:probe[0] + PROBE_WINDOW_MS[1]]
+                     if len(probe) else whole.iloc[:0])
+
         rows.append(dict(
             session=session,
             trial=k + 1,
             onset_code=int(raw.event[i]),
-            pupil_mean=y.mean() if len(y) else np.nan,
+            onset_time=raw.time[i],
+            pupil_mean=baseline,
             pupil_slope=np.polyfit(np.arange(len(y)), y, 1)[0] * 1000 if len(y) > 50 else np.nan,  # z per second
             missing_share=1 - valid.mean(),
             blink_count=int((runs >= BLINK_MIN_MS).sum()),
             gaze_sd_x=fix.x[valid].std(),
             gaze_sd_y=fix.y[valid].std(),
+            # features of this trial, used as prev_ features for the next trial
+            own_pupil_encoding=(encoding.pupil_z.mean() - baseline
+                                if encoding.pupil_z.notna().mean() > 0.5 else np.nan),
+            own_pupil_probe=(probe_win.pupil_z.max() - baseline
+                             if len(probe_win) and probe_win.pupil_z.notna().mean() > 0.5 else np.nan),
+            own_missing_share=whole.pupil_z.isna().mean(),
+            own_blink_count=int((zero_runs(whole.pupil_z.isna().values) >= BLINK_MIN_MS).sum()),
+            own_gaze_sd_x=encoding.x[encoding.pupil_z.notna()].std(),
         ))
-    return pd.DataFrame(rows)
+    f = pd.DataFrame(rows)
+
+    # shift to the next trial; empty after a break between blocks
+    after_break = f.onset_time.diff().isna() | (f.onset_time.diff() > MAX_GAP_MS)
+    for name in PREV_TRIAL_EYE_FEATURES:
+        f[name] = f["own_" + name[len("prev_"):]].shift(1).mask(after_break)
+    f["after_break"] = after_break
+    return f.drop(columns=[c for c in f.columns if c.startswith("own_")] + ["onset_time"])
 
 
 def main():
@@ -165,6 +213,8 @@ def main():
     # behaviour-only baseline features (previous trial)
     t["prev_error"] = error.groupby(t.session).shift(1)
     t["prev_rt"] = t.groupby("session").rtime.shift(1)
+    t["prev_load"] = t.groupby("session").load.shift(1).mask(t.after_break)
+    t["prev_distractor"] = t.groupby("session").distractor.shift(1).mask(t.after_break)
 
     # label: look at the current trial and the following ones (within the session)
     n, k = a.lapse_trials, a.lapse_min_errors
@@ -175,7 +225,8 @@ def main():
     # column order: label and identifiers first, then the rest
     t = t[["class", "sample_id", "trial", "session", "group",
            "perform", "rtime", "no_response", "load", "distractor"]
-          + EYE_FEATURES + ["prev_error", "prev_rt"]]
+          + EYE_FEATURES + ["prev_error", "prev_rt"]
+          + PREV_TRIAL_EYE_FEATURES + ["prev_load", "prev_distractor"]]
 
     t.to_csv(f"{a.output}/trial_table.tsv", sep="\t", index=False)
     print(f"trial_table: {t.shape}")
