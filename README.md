@@ -70,7 +70,7 @@ The original dataset stores its data as MATLAB tables, which cannot be read dire
 
 **Steps:**
 1. Download the dataset from Figshare (https://doi.org/10.6084/m9.figshare.7218725.v3) and save it as `data/pupil_adhd_data/pupil_adhd_dataset.mat`.
-2. Run `preprocessing/export_to_files.m` in MATLAB (takes a few minutes).
+2. Run `bin/matlab_export.m` in MATLAB (takes a few minutes).
 
 **Output** in `data/pupil_adhd_data/export/` (not tracked by git):
 
