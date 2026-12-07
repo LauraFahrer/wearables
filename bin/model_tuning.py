@@ -12,11 +12,27 @@ Several configs can be passed at once to tune multiple models in one run.
 Steps (per model config):
     1. Load the training data (TSV)
     2. Separate target, sample id, (optional) group and excluded columns from features
-    3. Build a pipeline: imputation -> scaling -> estimator
-    4. Hyperparameter search (GridSearchCV) with cross-validation
+    3. Optional (--normalize-by): z-score features within each participant
+       (or session), so the model has to explain changes within a person instead
+       of telling people apart. --normalize-columns limits this to the given
+       columns (e.g. sensor features only); all other features keep their raw
+       values. Do not normalise features derived from the outcome (e.g. the
+       previous trial's error): their per-participant mean is the participant's
+       error rate, which then leaks into the features.
+    4. Build a pipeline: imputation -> scaling -> estimator
+    5. Hyperparameter search (GridSearchCV) with cross-validation
        (StratifiedGroupKFold if a group column is given, to prevent leakage
        between measurements of the same participant; otherwise StratifiedKFold)
-    5. Write the outputs required by the evaluation workflow
+    6. Write the outputs required by the evaluation workflow
+
+Scoring:
+    Any scikit-learn scoring name (e.g. roc_auc, balanced_accuracy), or
+    'roc_auc_per_group': the AUROC is computed within each group (participant) of
+    the validation fold and then averaged. A plain roc_auc pools all rows, so a
+    model that only tells participants with many from participants with few
+    positive rows apart already scores well; the per-group AUROC only rewards
+    predicting *when* a positive row occurs within a person. Needs --group-column.
+    Groups whose rows in the fold have only one class are skipped.
 
 Outputs (per model, <name> from the config):
     - <name>_best_params.json    best hyperparameter values (without pipeline prefix)
@@ -46,10 +62,12 @@ os.environ["PYTHONWARNINGS"] = _PENALTY_FILTER
 warnings.filterwarnings("ignore", category=FutureWarning)
 warnings.filterwarnings("ignore", message="Inconsistent values", category=UserWarning)
 
+import numpy as np
 import pandas as pd
 import yaml
 
 from sklearn.impute import SimpleImputer
+from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import (
     GridSearchCV,
     StratifiedGroupKFold,
@@ -72,6 +90,8 @@ IMPUTATION_STRATEGIES = ["mean", "median", "most_frequent"]
 
 DEFAULT_PREPROCESSING = {"scaling": "standard", "imputation": "median"}
 DEFAULT_CV = {"folds": 5, "scoring": "balanced_accuracy"}
+
+PER_GROUP_AUC = "roc_auc_per_group"
 
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
@@ -152,14 +172,15 @@ def import_estimator(path):
 # Data
 # --------------------------------------------------
 
-def load_data(input_file, target_column, sample_id_column, group_column, exclude_columns):
+def load_data(input_file, target_column, sample_id_column, group_column, exclude_columns,
+              normalize_by=None, normalize_columns=None):
 
     data = pd.read_csv(input_file, sep="\t")
 
     if data.empty:
         raise ValueError("The training dataset is empty.")
 
-    for column in [target_column, sample_id_column, group_column, *exclude_columns]:
+    for column in [target_column, sample_id_column, group_column, normalize_by, *exclude_columns]:
         if column and column not in data.columns:
             raise ValueError(f"Column '{column}' not found in dataset.")
 
@@ -168,7 +189,8 @@ def load_data(input_file, target_column, sample_id_column, group_column, exclude
     y = data[target_column]
     groups = data[group_column] if group_column else None
 
-    excluded = {c for c in [target_column, sample_id_column, group_column, *exclude_columns] if c}
+    excluded = {c for c in [target_column, sample_id_column, group_column, normalize_by,
+                            *exclude_columns] if c}
     X = data.drop(columns=list(excluded))
 
     # Estimators need numeric input -> keep numeric features only
@@ -183,7 +205,82 @@ def load_data(input_file, target_column, sample_id_column, group_column, exclude
     if y.nunique() < 2:
         raise ValueError("The target column needs at least two classes.")
 
+    if normalize_columns and not normalize_by:
+        raise ValueError("--normalize-columns needs --normalize-by.")
+
+    if normalize_by:
+        columns = list(normalize_columns) if normalize_columns else X.columns.tolist()
+        not_features = [c for c in columns if c not in X.columns]
+        if not_features:
+            raise ValueError(
+                f"--normalize-columns must be numeric feature columns, got {not_features} "
+                "(excluded, identifier or non-numeric)."
+            )
+        X = X.copy()
+        X[columns] = normalize_within(X[columns], data[normalize_by])
+
     return X, y, groups
+
+
+def normalize_within(X, by):
+    """
+    Z-score every column of X within each value of `by` (e.g. per child).
+
+    Removes differences in level and spread between participants, so only the
+    variation within a participant is left. Uses the features only, never the
+    target, and each participant only uses their own rows, so no information
+    crosses between CV folds that are split by participant. Note: it uses all of
+    a participant's rows, including later ones; a real-time system could only use
+    rows seen so far. Features that are constant within a participant become 0.
+    Missing values stay missing (they are imputed later in the pipeline).
+    """
+
+    grouped = X.groupby(by)
+    std = grouped.transform("std").replace(0, np.nan)
+    Z = (X - grouped.transform("mean")) / std
+
+    # constant within the participant -> no within-person information
+    return Z.mask(std.isna() & X.notna(), 0.0)
+
+
+# --------------------------------------------------
+# Scoring
+# --------------------------------------------------
+
+def make_per_group_auc(groups):
+    """
+    Scorer: AUROC within each group of the validation fold, averaged over groups.
+
+    scikit-learn scorers only get (estimator, X, y), not the groups. X keeps the
+    row index of the full dataset (GridSearchCV selects rows with iloc), so the
+    groups of the fold are looked up by that index.
+    """
+
+    def score(estimator, X, y):
+        proba = pd.Series(estimator.predict_proba(X)[:, 1], index=X.index)
+        fold_groups = groups.loc[X.index]
+
+        aucs = [
+            roc_auc_score(y_group, proba.loc[y_group.index])
+            for _, y_group in y.groupby(fold_groups)
+            if y_group.nunique() == 2
+        ]
+        return float(np.mean(aucs)) if aucs else np.nan
+
+    return score
+
+
+def resolve_scoring(scoring, groups, y):
+
+    if scoring != PER_GROUP_AUC:
+        return scoring
+
+    if groups is None:
+        raise ValueError(f"Scoring '{PER_GROUP_AUC}' needs --group-column.")
+    if y.nunique() != 2:
+        raise ValueError(f"Scoring '{PER_GROUP_AUC}' needs a binary target.")
+
+    return make_per_group_auc(groups)
 
 
 # --------------------------------------------------
@@ -255,7 +352,7 @@ def tune_model(tuning, X, y, groups, seed):
     search = GridSearchCV(
         estimator=pipeline,
         param_grid=prefix_grid(param_grid),
-        scoring=tuning["cross_validation"]["scoring"],
+        scoring=resolve_scoring(tuning["cross_validation"]["scoring"], groups, y),
         cv=cv,
         n_jobs=tuning["n_jobs"],
         refit=True,
@@ -269,6 +366,11 @@ def tune_model(tuning, X, y, groups, seed):
 # --------------------------------------------------
 # Outputs
 # --------------------------------------------------
+
+def normalization(args):
+    # None for normalize_columns means: all features (if normalize_by is set)
+    return {"normalize_by": args.normalize_by, "normalize_columns": args.normalize_columns}
+
 
 def write_outputs(search, tuning, args, n_splits, n_features, output_dir):
 
@@ -292,7 +394,7 @@ def write_outputs(search, tuning, args, n_splits, n_features, output_dir):
             "features": {
                 "selection": "all",
             },
-            "preprocessing": tuning["preprocessing"],
+            "preprocessing": {**tuning["preprocessing"], **normalization(args)},
         }
     }
     with open(output_dir / f"{name}_config.yaml", "w", encoding="utf-8") as file:
@@ -316,7 +418,7 @@ def write_outputs(search, tuning, args, n_splits, n_features, output_dir):
         "cv_folds": int(n_splits),
         "cv_strategy": "StratifiedGroupKFold" if args.group_column else "StratifiedKFold",
         "group_column": args.group_column,
-        "preprocessing": tuning["preprocessing"],
+        "preprocessing": {**tuning["preprocessing"], **normalization(args)},
         "n_features": int(n_features),
         "n_candidates": int(len(cv_results)),
         "seed": args.seed,
@@ -355,11 +457,25 @@ def parse_arguments():
         "--exclude-columns", nargs="*", default=[],
         help="Additional columns that are not used as features.",
     )
+    parser.add_argument(
+        "--normalize-by", default=None,
+        help="Z-score every feature within each value of this column "
+             "(e.g. sample_id = per child, session = per session).",
+    )
+    parser.add_argument(
+        "--normalize-columns", nargs="*", default=None,
+        help="Only z-score these feature columns (needs --normalize-by); "
+             "all other features keep their raw values. Default: all features.",
+    )
     # Optional overrides; if not given, the values from the config are used
     parser.add_argument("--scaling", choices=list(SCALERS.keys()), default=None)
     parser.add_argument("--imputation", choices=IMPUTATION_STRATEGIES, default=None)
     parser.add_argument("--cv-folds", type=int, default=None)
-    parser.add_argument("--scoring", default=None)
+    parser.add_argument(
+        "--scoring", default=None,
+        help=f"scikit-learn scoring name, or '{PER_GROUP_AUC}' (AUROC within each "
+             "group, averaged; needs --group-column).",
+    )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--output-dir", type=Path, default=Path("."))
 
@@ -368,6 +484,8 @@ def parse_arguments():
     # Empty strings are treated as "not set"
     args.group_column = args.group_column or None
     args.sample_id_column = args.sample_id_column or None
+    args.normalize_by = args.normalize_by or None
+    args.normalize_columns = [c for c in (args.normalize_columns or []) if c] or None
     args.exclude_columns = [c for c in args.exclude_columns if c]
 
     return args
@@ -393,8 +511,13 @@ def main():
         args.sample_id_column,
         args.group_column,
         args.exclude_columns,
+        args.normalize_by,
+        args.normalize_columns,
     )
     logger.info(f"Samples: {len(X)}, features: {X.shape[1]}, classes: {y.nunique()}")
+    if args.normalize_by:
+        which = args.normalize_columns or "all features"
+        logger.info(f"Z-scored within each '{args.normalize_by}': {which}")
 
     reports = []
     for tuning in tunings:

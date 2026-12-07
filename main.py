@@ -235,6 +235,8 @@ def model_tuning(args):
     #   --tuning-config <CONFIG_1.yaml> [<CONFIG_2.yaml> ...] \
     #   --group-column <optional: CV_GROUP_COLUMN, e.g. sample_id> \
     #   --tuning-exclude-columns <optional: COLUMNS_NOT_USED_AS_FEATURES> \
+    #   --normalize-by <optional: z-score features within this column, e.g. sample_id> \
+    #   --normalize-columns <optional: only z-score these features, default all> \
     #   --output-tuning <optional: OUTPUT_DIR, default analyses/model_tuning/<timestamp>>
     #
     # Model-specific settings (estimator, param grid, preprocessing, CV folds, scoring)
@@ -267,9 +269,13 @@ def model_tuning(args):
         ("--imputation", args.imputation),
         ("--cv-folds", args.cv_folds),
         ("--scoring", args.scoring),
+        ("--normalize-by", args.normalize_by),
     ]:
         if value is not None:
             arguments += [option, value]
+
+    if args.normalize_columns:
+        arguments += ["--normalize-columns", *args.normalize_columns]
 
     run_step("model_tuning.py", arguments)
 
@@ -344,6 +350,8 @@ def main():
     parser.add_argument("--imputation", choices=["mean", "median", "most_frequent"], default=None)
     parser.add_argument("--cv-folds", type=int, default=None)
     parser.add_argument("--scoring", default=None)
+    parser.add_argument("--normalize-by", default=None)
+    parser.add_argument("--normalize-columns", nargs="*", default=[])
     parser.add_argument("--output-model", default="analyses/model_evaluation")
     parser.add_argument("--model", default="analyses/model_evaluation/demo/trained_model.joblib")
     parser.add_argument("--predictions", default="analyses/model_evaluation/demo/predictions.tsv")
