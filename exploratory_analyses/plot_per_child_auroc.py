@@ -47,7 +47,7 @@ def read_run(tuning_dir):
 
 
 def plot(runs, output):
-    fig, ax = plt.subplots(figsize=(12, 6.2), dpi=150)
+    fig, ax = plt.subplots(figsize=(max(12, 4.2 * len(runs)), 6.2), dpi=150)  # wider for more runs
     rng = np.random.default_rng(0)
     rows = []
     n_children = set()
@@ -88,7 +88,7 @@ def plot(runs, output):
     ax.axhline(0.5, color="#9c9c9c", linestyle="--", linewidth=1, zorder=1)
     ax.text(GROUP_STEP / 2, 0.495, "chance (0.5)", va="top", ha="center", fontsize=8, color="#5c5c5c")
     ax.set_xticks([GROUP_STEP * i for i in range(len(runs))], [label for _, label in runs])
-    ax.set_xlim(-0.75, GROUP_STEP * (len(runs) - 1) + 0.75)
+    ax.set_xlim(-0.95, GROUP_STEP * (len(runs) - 1) + 0.95)
     ax.set_ylabel("AUROC")
     ax.set_ylim(0, 0.9)
     children = f"{n_children.pop()} children" if len(n_children) == 1 else "children"
