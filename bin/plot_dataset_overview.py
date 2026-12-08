@@ -4,7 +4,7 @@ Usage:
     python bin/plot_dataset_overview.py --input <EXPORT_DIR> --output <OUTPUT_DIR> [--shuffles 100]
 
 Input (from bin/matlab_export.m):
-    trials.csv, meta.csv
+    trials.csv, meta.csv, raw/session_XX.parquet (only for group_pca.png)
 
 Output:
     error_rates.png      share of wrong or unanswered trials per group, for easy (3 dots)
@@ -15,6 +15,10 @@ Output:
     label_vs_chance.png  share of trials labelled as lapse for three label rules, in the
                          real trial order and after shuffling the trial order within each
                          session (= chance level; see compare_labels.py for the details)
+    group_pca.png        one point per session, coloured by group: PCA of session-level
+                         behaviour features, of raw (not normalised) eye features, and of both.
+                         Shows whether the groups differ in behaviour, in the eyes, or both.
+    group_features.tsv   the session-level features behind group_pca.png
     overview.txt         the numbers behind the plots
 
 The lapse labels use the same function as data_processing/version_1.py.
@@ -28,6 +32,8 @@ matplotlib.use("Agg")                     # write plots to files, no window
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from sklearn.decomposition import PCA
+from sklearn.preprocessing import StandardScaler
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "data_processing"))
 from version_1 import lapse_label         # same label definition as the pipeline
@@ -106,6 +112,59 @@ def plot_practice_per_child(trials, path):
     fig.savefig(path, dpi=200, facecolor="white")
 
 
+BEHAVIOUR_FEATURES = {"error_rate": "error rate", "rt_median": "median RT", "rt_sd": "RT variability",
+                      "fast_guesses": "fast guesses (<400 ms)", "no_response": "missed answers"}
+EYE_FEATURES = {"pupil_mean_raw": "mean pupil size (raw units)", "pupil_sd_raw": "pupil variability",
+                "missing_share": "missing pupil data", "blinks_per_min": "blinks per minute",
+                "gaze_sd_x": "horizontal gaze spread"}
+
+
+def session_level_features(trials, raw_dir):
+    """One row per session: behaviour summary and raw (not normalised) eye summary."""
+    rows = []
+    for session, g in trials.groupby("session"):
+        raw = pd.read_parquet(f"{raw_dir}/session_{session:02d}.parquet")
+        # only the part of the recording between the first and the last trial start (+ 8 s)
+        starts = raw.index[raw.event.isin([1, 2])]
+        raw = raw.loc[starts[0]:starts[-1] + 8000]
+        pupil = raw.diameter.where(raw.diameter > 0)          # 0 = blink / tracking loss
+        missing = pupil.isna().values.astype(int)
+        d = np.diff(np.r_[0, missing, 0])
+        gaps = np.where(d == -1)[0] - np.where(d == 1)[0]     # lengths of missing stretches in ms
+        rt = g.Rtime
+        rows.append(dict(
+            session=session, group=g.group.iloc[0],
+            error_rate=g.error.mean(), rt_median=rt.median(), rt_sd=rt.std(),
+            fast_guesses=(rt < 400).mean(), no_response=rt.isna().mean(),
+            pupil_mean_raw=pupil.mean(), pupil_sd_raw=pupil.std(), missing_share=pupil.isna().mean(),
+            blinks_per_min=(gaps >= 50).sum() / (len(raw) / 60000), gaze_sd_x=raw.x[pupil.notna()].std(),
+        ))
+    return pd.DataFrame(rows)
+
+
+def plot_group_pca(features, path):
+    """PCA of session-level features, three panels: behaviour, raw eye, both."""
+    sets = [("Behaviour only", list(BEHAVIOUR_FEATURES)),
+            ("Eye only (raw, not normalised)", list(EYE_FEATURES)),
+            ("Behaviour + eye", list(BEHAVIOUR_FEATURES) + list(EYE_FEATURES))]
+    fig, axes = plt.subplots(1, 3, figsize=(15, 5))
+    for ax, (title, cols) in zip(axes, sets):
+        X = StandardScaler().fit_transform(features[cols].fillna(features[cols].median()))
+        pca = PCA(n_components=2).fit(X)
+        pcs = pca.transform(X)
+        for g in GROUPS:
+            m = (features.group == g).values
+            ax.scatter(pcs[m, 0], pcs[m, 1], s=50, color=GROUP_COLORS[g], edgecolor="white", linewidth=1,
+                       label=GROUP_NAMES[g].replace("\n", " "), zorder=3)
+        ax.set_title(title, loc="left", fontsize=13)
+        ax.set_xlabel(f"PC 1 ({pca.explained_variance_ratio_[0]:.0%} of variance)")
+        ax.set_ylabel(f"PC 2 ({pca.explained_variance_ratio_[1]:.0%} of variance)")
+        ax.grid(color="#eeeeee", zorder=0)
+    axes[0].legend(frameon=False, fontsize=11, loc="best")
+    fig.tight_layout()
+    fig.savefig(path, dpi=200, facecolor="white")
+
+
 def plot_label_vs_chance(trials, path, shuffles, seed):
     """Bar chart: lapse share in the real vs. shuffled trial order, for each rule in RULES."""
     rng = np.random.default_rng(seed)
@@ -162,12 +221,17 @@ def main():
     rt = plot_practice_effect(trials, out / "practice_effect.png")
     plot_practice_per_child(trials, out / "practice_per_child.png")
     labels = plot_label_vs_chance(trials, out / "label_vs_chance.png", a.shuffles, a.seed)
+    features = session_level_features(trials, f"{a.input}/raw")
+    features.round(4).to_csv(out / "group_features.tsv", sep="\t", index=False)
+    plot_group_pca(features, out / "group_pca.png")
 
     lines = ["Error rate (%) per group and load:", rates.round(1).to_string(), "",
              "Overall error rate (%) per group:",
              (trials.groupby("group").error.mean() * 100).round(1).to_string(), "",
              "Median reaction time (ms) per block:", rt.round(0).to_string(), "",
-             "Lapse share (%) real vs. shuffled:", labels.round(1).to_string(index=False)]
+             "Lapse share (%) real vs. shuffled:", labels.round(1).to_string(index=False), "",
+             "Session-level features, median per group:",
+             features.groupby("group")[list(BEHAVIOUR_FEATURES) + list(EYE_FEATURES)].median().T.round(3).to_string()]
     (out / "overview.txt").write_text("\n".join(lines), encoding="utf-8")
     print("\n".join(lines))
     print(f"Saved to {out}")
