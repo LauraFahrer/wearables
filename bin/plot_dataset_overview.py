@@ -19,12 +19,18 @@ Output:
                          behaviour features, of raw (not normalised) eye features, and of both.
                          Shows whether the groups differ in behaviour, in the eyes, or both.
     group_features.tsv   the session-level features behind group_pca.png
+    pupil_trial_course.png  average pupil size over the course of a trial, easy vs. hard trials,
+                         relative to the fixation before the trial (mean over sessions +- SE).
+                         Shows that the pupil reacts to the task as expected. The first trial
+                         of each block is left out (recording paused during the break).
+    pupil_trial_course_groups.png  the same, one line per group (all trials)
     overview.txt         the numbers behind the plots
 
 The lapse labels use the same function as data_processing/version_1.py.
 """
 import argparse
 import sys
+import warnings
 from pathlib import Path
 
 import matplotlib
@@ -165,6 +171,101 @@ def plot_group_pca(features, path):
     fig.savefig(path, dpi=200, facecolor="white")
 
 
+# event times within a trial, relative to the first dot grid (s); measured median from the
+# event markers (grids every 1.3 s, distractor 1.3 s after the 3rd grid, probe 1.05 s later)
+TRIAL_PHASES = [(-0.5, 0.0, "fixation"), (0.0, 0.75, "grid 1"), (1.3, 2.05, "grid 2"),
+                (2.6, 3.35, "grid 3"), (3.9, 4.4, "distractor"), (4.95, 6.45, "question")]
+
+
+def pupil_trial_course(trials, raw_dir, pre_ms=500, post_ms=7000):
+    """Per session: mean pupil course over a trial for easy and hard trials, baseline-corrected."""
+    offsets = np.arange(-pre_ms, post_ms)
+    courses = []
+    for session, g in trials.groupby("session"):
+        raw = pd.read_parquet(f"{raw_dir}/session_{session:02d}.parquet", columns=["time", "diameter", "event"])
+        raw = raw[raw.time.notna()].reset_index(drop=True)
+        pupil = raw.diameter.where(raw.diameter > 0)
+        z = ((pupil - pupil.mean()) / pupil.std()).values          # z-scored within session
+        onsets = raw.index[raw.event.isin([1, 2])].values[::3]     # first dot grid of each trial
+        idx = onsets[:, None] + offsets[None, :]
+        idx = np.clip(idx, 0, len(z) - 1)
+        epochs = z[idx]                                              # trials x time
+        # the recording was paused during the breaks between blocks: at the first trial of a
+        # block the samples before the onset come from minutes earlier -> drop such epochs
+        span = raw.time.values[idx[:, -1]] - raw.time.values[idx[:, 0]]
+        epochs[span > len(offsets) + 20] = np.nan
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)          # epochs that are fully missing
+            baseline = np.nanmean(epochs[:, :pre_ms], axis=1, keepdims=True)
+        epochs = epochs - baseline                                   # change relative to fixation
+        load = g.sort_values("Trial").Load.values
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            for l in (1, 2):
+                courses.append(dict(session=session, group=g.group.iloc[0], load=l,
+                                    course=np.nanmean(epochs[load == l], axis=0)))
+            courses.append(dict(session=session, group=g.group.iloc[0], load="all",
+                                course=np.nanmean(epochs, axis=0)))
+    return offsets / 1000, courses
+
+
+def _phase_background(ax):
+    for start, end, name in TRIAL_PHASES:
+        ax.axvspan(start, end, color="#f2f2f2", zorder=0)
+        ax.text((start + end) / 2, 1.02, name, transform=ax.get_xaxis_transform(), ha="center",
+                fontsize=10, color="#555555")
+
+
+def _mean_line(ax, times, c, color, name):
+    mean = np.nanmean(c, axis=0)
+    se = np.nanstd(c, axis=0) / np.sqrt(np.sum(~np.isnan(c), axis=0))
+    ax.fill_between(times, mean - se, mean + se, color=color, alpha=0.2, linewidth=0)
+    ax.plot(times, mean, color=color, linewidth=2.5, label=name)
+
+
+def _finish(ax, times, fig, path):
+    ax.axhline(0, color="#999999", linewidth=1)
+    ax.set_xlabel("Time from first dot grid (s)")
+    ax.set_ylabel("Pupil size change\n(SD, relative to fixation)")
+    ax.set_xlim(times[0], times[-1])
+    ax.legend(frameon=False, loc="upper left")
+    fig.tight_layout()
+    fig.savefig(path, dpi=200, facecolor="white")
+
+
+def plot_pupil_trial_course_groups(times, courses, path):
+    """Average pupil course over a trial, one line per group."""
+    fig, ax = plt.subplots(figsize=(10, 4.5))
+    _phase_background(ax)
+    for g in GROUPS:
+        c = np.array([x["course"] for x in courses if x["load"] == "all" and x["group"] == g])
+        _mean_line(ax, times, c, GROUP_COLORS[g], GROUP_NAMES[g].replace("\n", " "))
+    _finish(ax, times, fig, path)
+
+
+def plot_pupil_trial_course(trials, raw_dir, path):
+    times, courses = pupil_trial_course(trials, raw_dir)
+    fig, ax = plt.subplots(figsize=(10, 4.5))
+    for start, end, name in TRIAL_PHASES:
+        ax.axvspan(start, end, color="#f2f2f2", zorder=0)
+        ax.text((start + end) / 2, 1.02, name, transform=ax.get_xaxis_transform(), ha="center",
+                fontsize=10, color="#555555")
+    for load, color, name in [(1, "#257de0", "easy (3 dots)"), (2, "#f47230", "hard (6 dots)")]:
+        c = np.array([x["course"] for x in courses if x["load"] == load])
+        mean = np.nanmean(c, axis=0)
+        se = np.nanstd(c, axis=0) / np.sqrt(np.sum(~np.isnan(c), axis=0))
+        ax.fill_between(times, mean - se, mean + se, color=color, alpha=0.2, linewidth=0)
+        ax.plot(times, mean, color=color, linewidth=2.5, label=name)
+    ax.axhline(0, color="#999999", linewidth=1)
+    ax.set_xlabel("Time from first dot grid (s)")
+    ax.set_ylabel("Pupil size change\n(SD, relative to fixation)")
+    ax.set_xlim(times[0], times[-1])
+    ax.legend(frameon=False, loc="upper left")
+    fig.tight_layout()
+    fig.savefig(path, dpi=200, facecolor="white")
+    return times, courses
+
+
 def plot_label_vs_chance(trials, path, shuffles, seed):
     """Bar chart: lapse share in the real vs. shuffled trial order, for each rule in RULES."""
     rng = np.random.default_rng(seed)
@@ -224,6 +325,8 @@ def main():
     features = session_level_features(trials, f"{a.input}/raw")
     features.round(4).to_csv(out / "group_features.tsv", sep="\t", index=False)
     plot_group_pca(features, out / "group_pca.png")
+    times, courses = plot_pupil_trial_course(trials, f"{a.input}/raw", out / "pupil_trial_course.png")
+    plot_pupil_trial_course_groups(times, courses, out / "pupil_trial_course_groups.png")
 
     lines = ["Error rate (%) per group and load:", rates.round(1).to_string(), "",
              "Overall error rate (%) per group:",
