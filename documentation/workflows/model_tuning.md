@@ -30,7 +30,9 @@ to choose another directory.
 | `--scaling` | `standard` | Scaler: `standard`, `minmax`, `robust`, or `none` |
 | `--imputation` | `median` | Missing-value strategy |
 | `--cv-folds` | `5` | Maximum number of cross-validation folds |
-| `--scoring` | `balanced_accuracy` | Scikit-learn scoring metric |
+| `--scoring` | `balanced_accuracy` | Scikit-learn scoring metric, or `roc_auc_per_group` (AUROC within each group, averaged; needs `--group-column`) |
+| `--normalize-by` | | Optional column (e.g. `sample_id`) within which every feature is z-scored. Do not use it on features derived from the outcome (e.g. `prev_error`): their per-child mean is the child's error rate and leaks into the features: use `--normalize-columns` |
+| `--normalize-columns` | all features | Only z-score these feature columns (needs `--normalize-by`); all other features keep their raw values |
 | `--output-tuning` | `analyses/model_tuning/demo` | Directory for tuning outputs |
 
 The output directory contains the best-parameter JSON and model-config YAML consumed
