@@ -1,4 +1,4 @@
-This is pdfTeX, Version 3.141592653-2.6-1.40.27 (MiKTeX 25.4) (preloaded format=pdflatex 2025.11.11)  21 DEC 2026 21:24
+This is pdfTeX, Version 3.141592653-2.6-1.40.27 (MiKTeX 25.4) (preloaded format=pdflatex 2025.11.11)  21 DEC 2026 21:43
 entering extended mode
  restricted \write18 enabled.
  %&-line parsing enabled.
@@ -1150,36 +1150,36 @@ Underfull \hbox (badness 5802) in paragraph at lines 10--10
 tion,
  []
 
+LaTeX Font Info:    Font shape `T1/FiraSans-OsF/m/n' in size <8> not available
+(Font)              Font shape `T1/FiraSans-OsF/regular/n' tried instead on inp
+ut line 10.
+LaTeX Font Info:    Font shape `T1/FiraSans-OsF/regular/n' will be
+(Font)              scaled to size 8.0pt on input line 10.
+LaTeX Font Info:    Font shape `T1/FiraSans-OsF/b/n' in size <8> not available
+(Font)              Font shape `T1/FiraSans-OsF/bold/n' tried instead on input 
+line 10.
+LaTeX Font Info:    Font shape `T1/FiraSans-OsF/bold/n' will be
+(Font)              scaled to size 8.0pt on input line 10.
+[1{C:/Users/laura/AppData/Local/MiKTeX/fonts/map/pdftex/pdftex.map}{C:/Users/la
+ura/AppData/Local/Programs/MiKTeX/fonts/enc/dvips/fira/fir_iln36p.enc}{C:/Users
+/laura/AppData/Local/Programs/MiKTeX/fonts/enc/dvips/stix2-type1/stix2-mathscr.
+enc}{C:/Users/laura/AppData/Local/Programs/MiKTeX/fonts/enc/dvips/fira/fir_d67a
+at.enc}{C:/Users/laura/AppData/Local/Programs/MiKTeX/fonts/enc/dvips/fira/fir_d
+4q673.enc}
+
+
+{C:/Users/laura/AppData/Local/Programs/MiKTeX/fonts/enc/dvips/stix2-type1/stix2
+-t1.enc}{C:/Users/laura/AppData/Local/Programs/MiKTeX/fonts/enc/dvips/stix2-typ
+e1/stix2-ts1.enc}]
 LaTeX Font Info:    Font shape `T1/FiraSans-OsF/m/it' in size <7> not available
 
 (Font)              Font shape `T1/FiraSans-OsF/regular/it' tried instead on in
 put line 28.
 LaTeX Font Info:    Font shape `T1/FiraSans-OsF/regular/it' will be
 (Font)              scaled to size 7.0pt on input line 28.
-) (sections/03_methods.tex
-LaTeX Font Info:    Font shape `T1/FiraSans-OsF/m/n' in size <8> not available
-(Font)              Font shape `T1/FiraSans-OsF/regular/n' tried instead on inp
-ut line 1.
-LaTeX Font Info:    Font shape `T1/FiraSans-OsF/regular/n' will be
-(Font)              scaled to size 8.0pt on input line 1.
-LaTeX Font Info:    Font shape `T1/FiraSans-OsF/b/n' in size <8> not available
-(Font)              Font shape `T1/FiraSans-OsF/bold/n' tried instead on input 
-line 1.
-LaTeX Font Info:    Font shape `T1/FiraSans-OsF/bold/n' will be
-(Font)              scaled to size 8.0pt on input line 1.
- [1{C:/Users/laura/AppData/Local/MiKTeX/fonts/map/pdftex/pdftex.map}{C:/Users/l
-aura/AppData/Local/Programs/MiKTeX/fonts/enc/dvips/fira/fir_iln36p.enc}{C:/User
-s/laura/AppData/Local/Programs/MiKTeX/fonts/enc/dvips/stix2-type1/stix2-mathscr
-.enc}{C:/Users/laura/AppData/Local/Programs/MiKTeX/fonts/enc/dvips/fira/fir_d67
-aat.enc}{C:/Users/laura/AppData/Local/Programs/MiKTeX/fonts/enc/dvips/fira/fir_
-d4q673.enc}
-
-
-{C:/Users/laura/AppData/Local/Programs/MiKTeX/fonts/enc/dvips/stix2-type1/stix2
--t1.enc}{C:/Users/laura/AppData/Local/Programs/MiKTeX/fonts/enc/dvips/stix2-typ
-e1/stix2-ts1.enc}])
+) (sections/03_methods.tex)
 (sections/04_results.tex
-<example-image.pdf, id=83, 321.2pt x 240.9pt>
+<example-image.pdf, id=82, 321.2pt x 240.9pt>
 File: example-image.pdf Graphic file (type pdf)
 <use example-image.pdf>
 Package pdftex.def Info: example-image.pdf  used on input line 14.
@@ -1194,13 +1194,13 @@ Underfull \hbox (badness 1642) in paragraph at lines 23--29
 \T1/stix2/m/n/10 (+20) Wan-Ting Lee, Ming-Jen Teng, Chung-Hui Lin, and
  []
 
-) (sections/A_appendix.tex
+[2 <C:/Users/laura/AppData/Local/Programs/MiKTeX/tex/latex/mwe/example-image.pd
+f>]) (sections/A_appendix.tex
 Overfull \hbox (3.34842pt too wide) in paragraph at lines 7--18
 [][] 
  []
 
-[2 <C:/Users/laura/AppData/Local/Programs/MiKTeX/tex/latex/mwe/example-image.pd
-f>]
+
 Overfull \hbox (5.01474pt too wide) in paragraph at lines 26--37
 [][] 
  []
@@ -1214,17 +1214,21 @@ enddocument/afterlastpage (AED): lastpage setting LastPage.
 LaTeX2e <2025-11-01>
 L3 programming layer <2025-10-24>
  ***********
+
+
+LaTeX Warning: Label(s) may have changed. Rerun to get cross-references right.
+
 Package rerunfilecheck Info: File `main.out' has not changed.
 (rerunfilecheck)             Checksum: C4901D9685264E0E7B1FBB6316EB0E16;2061.
  ) 
 Here is how much of TeX's memory you used:
- 23820 strings out of 467871
- 402674 string characters out of 5418375
- 828593 words of memory out of 5000000
- 52070 multiletter control sequences out of 15000+600000
- 960248 words of font info for 297 fonts, out of 8000000 for 9000
+ 23816 strings out of 467871
+ 402603 string characters out of 5418375
+ 826593 words of memory out of 5000000
+ 52068 multiletter control sequences out of 15000+600000
+ 952980 words of font info for 295 fonts, out of 8000000 for 9000
  1141 hyphenation exceptions out of 8191
- 90i,12n,131p,1003b,642s stack positions out of 10000i,1000n,20000p,200000b,200000s
+ 90i,12n,131p,1003b,730s stack positions out of 10000i,1000n,20000p,200000b,200000s
 <C:/Users/laura/AppData/Local/Programs/MiKTeX/fonts/type1/public/fira/FiraMon
 o-Regular.pfb><C:/Users/laura/AppData/Local/Programs/MiKTeX/fonts/type1/public/
 fira/FiraSans-Bold.pfb><C:/Users/laura/AppData/Local/Programs/MiKTeX/fonts/type
@@ -1235,9 +1239,9 @@ ta/Local/Programs/MiKTeX/fonts/type1/public/stix2-type1/STIX2Text-Italic.pfb><C
 :/Users/laura/AppData/Local/Programs/MiKTeX/fonts/type1/public/stix2-type1/STIX
 2Text-Regular.pfb><C:/Users/laura/AppData/Local/Programs/MiKTeX/fonts/type1/pub
 lic/lm/lmss17.pfb>
-Output written on main.pdf (3 pages, 711532 bytes).
+Output written on main.pdf (3 pages, 712157 bytes).
 PDF statistics:
  152 PDF objects out of 1000 (max. 8388607)
  25 named destinations out of 1000 (max. 500000)
- 76398 words of extra memory for PDF output out of 89155 (max. 10000000)
+ 74350 words of extra memory for PDF output out of 89155 (max. 10000000)
 
