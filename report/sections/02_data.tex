@@ -1,0 +1,31 @@
+\section{Data}
+\label{sec:data}
+\guidance{Approx.\ 0.5--1 page.
+\begin{itemize}
+  \item Data source, cohort, size, modality, labels -- and who generated the labels.
+  \item Exploratory data analysis: key statistics, class balance, missing values, a summary table or figure.
+  \item Preprocessing and data splits (patient-level splits! avoid leakage).
+  \item Data quality issues and potential biases (e.g.\ demographics, acquisition site, selection bias).
+  \item Data protection / access conditions (anonymisation, pseudonymisation, GDPR).
+\end{itemize}}
+
+\begin{table}[H]
+  \caption{Overview of the dataset (example).}
+  \label{tab:data}
+  \begin{tabular}{
+    >{\raggedright\arraybackslash}p{0.40\columnwidth}
+    >{\raggedleft\arraybackslash}p{0.22\columnwidth}
+    >{\raggedleft\arraybackslash}p{0.22\columnwidth}
+  }
+    \toprule
+    Characteristic & Class A & Class B \\
+    \midrule
+    Number of patients & 000 & 000 \\
+    Age, mean (SD) & 00.0 (0.0) & 00.0 (0.0) \\
+    Female, \% & 00.0 & 00.0 \\
+    \bottomrule
+  \end{tabular}
+  \tabletext{Note: Replace with the characteristics of your cohort.}
+\end{table}
+
+Describe your data here (see \cref{tab:data}).
