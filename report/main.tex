@@ -1,0 +1,106 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% Health Innovation Lab -- Final Report Template
+% Hertie Institute for AI in Brain Health
+%
+% Layout based on the Tau LaTeX class by Guillermo Jimenez
+% (CC BY 4.0, https://github.com/MemoJimenez/Tau-class),
+% as a lightweight class (hil-report.cls) for fast compiles.
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\documentclass[11pt,a4paper,twocolumn,twoside]{hil-report}
+\usepackage[english]{babel}
+
+%----------------------------------------------------------
+% Guidance text (toggle)
+% Set to \showguidancefalse to hide all instructions before submission.
+%----------------------------------------------------------
+\newif\ifshowguidance
+\showguidancetrue
+
+\newcommand{\guidance}[1]{%
+  \ifshowguidance
+    {\small\itshape\color{black!70}#1\par}\medskip
+  \fi}
+
+\newcommand{\instructions}[1]{%
+  \ifshowguidance
+    \noindent\fbox{\begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule}
+    \vspace{2pt}\small\sffamily #1\vspace{2pt}
+    \end{minipage}}
+  \fi}
+
+%----------------------------------------------------------
+% Title & authors -- please fill in
+% List ALL team members (3--6 students) with matriculation number.
+% Authors are listed in alphabetical order; all contribute equally.
+%----------------------------------------------------------
+
+\doctype{Health Innovation Lab -- Final Report}
+\title{Title of Your Project}
+
+\author{Laura Fahrer (CS, Matr.-Nr.\ 7209972)}
+\author{Firstname Lastname (CS, Matr.-Nr.\ 0000000)}
+\author{Firstname Lastname (CS, Matr.-Nr.\ 0000000)}
+\author{Firstname Lastname (Med, Matr.-Nr.\ 0000000)}
+
+\affil{Hertie Institute for AI in Brain Health}
+
+\dates{Supervisor: Supervisor Name \quad$\cdot$\quad Code: \url{https://github.com/your-repo}}
+
+\footinfo{Health Innovation Lab -- Final Report}
+\theday{Winter Term 2026/27}
+\organization{Hertie Institute for AI in Brain Health}
+\leadauthor{The Authors}
+
+%----------------------------------------------------------
+% Abstract and keywords
+%----------------------------------------------------------
+
+\begin{abstract}
+\ifshowguidance{\itshape Max.\ 200 words. One or two sentences each on: the clinical question, the data, your approach, and the main result.} \fi
+Write your abstract here.
+\end{abstract}
+
+
+%----------------------------------------------------------
+
+%----------------------------------------------------------
+% General instructions box (full page width, above the abstract)
+%----------------------------------------------------------
+\makeatletter
+\g@addto@macro\@maketitle{%
+\instructions{%
+\textbf{General instructions -- please read and delete this box before submission.}\\[3pt]
+This template is meant to \emph{help} you structure your written report. The section structure, the guiding questions (in italics) and the suggested page numbers are \emph{guidelines, not strict rules}: you do not have to follow them to the letter. Adapt, merge or rename sections where it makes sense for your project.
+\begin{itemize}[leftmargin=1.2em]
+  \item \textbf{Names:} enter the full names and matriculation numbers of all team members at the top, and add your code repository link.
+  \item \textbf{Length:} 5--8 pages of main text (Sections 1--7). Title, abstract, references and appendix do not count.
+  \item \textbf{Content:} the report documents your project (clinical question, data, methods, results, discussion incl.\ ethical and regulatory aspects) and includes a short reflection on the interdisciplinary collaboration.
+  \item \textbf{Mandatory:} the \emph{Contribution Statement} and the \emph{Use of AI Tools} section in the appendix must be filled out.
+  \item \textbf{Before submitting:} set \texttt{\textbackslash showguidancefalse} in \texttt{main.tex} to hide this box and all italic guidance text.
+  \item \textbf{Deadline:} Monday, 15.03.2027, 24:00. Submit as PDF on ILIAS.
+\end{itemize}}\vskip10pt}
+\makeatother
+
+\begin{document}
+
+\maketitle
+\thispagestyle{firststyle}
+
+
+
+\input{sections_report/01_introduction}
+\input{sections/02_data}
+\input{sections/03_methods}
+\input{sections/04_results}
+\input{sections/05_discussion}
+\input{sections/06_reflection}
+\input{sections/07_conclusion}
+
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\appendix
+\input{sections/A_appendix}
+
+\end{document}

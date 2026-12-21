@@ -1,0 +1,38 @@
+\begin{thebibliography}{4}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Doe and Smith(2024{\natexlab{a}})]{example2024}
+Jane Doe and John Smith.
+\newblock An example reference for the health innovation lab template.
+\newblock \emph{Journal of Examples}, 1\penalty0 (1):\penalty0 1--10,
+  2024{\natexlab{a}}.
+\newblock \doi{10.0000/example}.
+
+\bibitem[Doe and Smith(2024{\natexlab{b}})]{faraone2021}
+Jane Doe and John Smith.
+\newblock An example reference for the health innovation lab template.
+\newblock \emph{Journal of Examples}, 1\penalty0 (1):\penalty0 1--10,
+  2024{\natexlab{b}}.
+\newblock \doi{10.0000/example}.
+
+\bibitem[Lee et~al.(2016)Lee, Yang, Chen, Lee, Teng, Lin, and Gossop]{lee2016}
+Yi-chen Lee, Hao-Jan Yang, Vincent Chin-hung Chen, Wan-Ting Lee, Ming-Jen Teng,
+  Chung-Hui Lin, and Michael Gossop.
+\newblock Meta-analysis of quality of life in children and adolescents with
+  adhd: By both parent proxy-report and child self-report using pedsql™.
+\newblock \emph{Research in developmental disabilities}, 51:\penalty0 160--172,
+  2016.
+
+\bibitem[Fleming et~al.(2017)Fleming, Fitton, Steiner, McLay, Clark, King,
+  Mackay, and Pell]{fleming2017}
+Michael Fleming, Catherine~A Fitton, Markus~FC Steiner, James~S McLay, David
+  Clark, Albert King, Daniel~F Mackay, and Jill~P Pell.
+\newblock Educational and health outcomes of children treated for
+  attention-deficit/hyperactivity disorder.
+\newblock \emph{JAMA pediatrics}, 171\penalty0 (7):\penalty0 e170691, 2017.
+
+\end{thebibliography}
