@@ -1,0 +1,63 @@
+\section{Data}
+\label{sec:data}
+
+The dataset was published in 2019 by Rojas-Líbano et al. and comprises pupil data from typically developing children and children diagnosed with ADHD. A subset of children with ADHD performed the task twice, receiving ADHD medication (methylphenidate) during the second session. The raw data contain time series of pupil diameter, gaze position (x- and y-coordinates) and task-related or behavioral events for each trial and participant. Further, task-related variables like reaction time, performance (correct/incorrect) or load (task difficulty) are included. The metadata contains demographic information, such as age and gender, as well as WISC scores for each child.
+
+The dataset is publicly available and can be accessed without special permissions. No additional personal data were collected for this project. The dataset was reused in its publicly available form. The anonymisation or pseudonymisation status of the original data should be considered according to the information provided by the original authors. Since no new personal data were collected, no additional participant-level data processing was required.
+
+A label reporting attention lapses was not available in the raw data and was therefore created by ourselves based on existing measurements. An attention lapse is a temporary failure to maintain goal-directed attention, during which an individual becomes less responsive to task-relevant information. It is commonly associated with mind wandering, greater time-on-task and impaired task performance. An attention lapse was operationally defined as three or more incorrect responses among the five preceding trials (see Section~\ref{sec:methods} for details).
+
+The dataset shows a moderate class imbalance, with class 0 (no attention lapse) accounting for 65.26\% (n = 6,696) and class 1 (attention lapse) for 34.74\% (n = 3,724) of the observations.
+
+The dataset comprises 67 participants, including 28 in the off-ADHD group, 17 in the on-ADHD group, and 22 in the control group. The mean age ranged from 10.2 to 11.1 years, while the mean IQ ranged from 99.1 to 105.0. The sample was predominantly male, with female participants accounting for only approximately 18\% across all groups. Although ADHD is more frequently diagnosed in boys during childhood \cite{faraone2021}, the pronounced gender imbalance may limit the generalizability of the findings, particularly regarding female individuals with ADHD. This recruitment strategy and the relatively small sample size may introduce selection bias, as the sample might not be representative of the broader population of children with and without ADHD.
+
+\begin{table}[H]
+  \centering
+  \caption{Demographics overview.}
+  \label{tab:demographics}
+  \resizebox{\columnwidth}{!}{
+    \begin{tabular}{lrrr}
+      \toprule
+      Characteristic & Class off-ADHD & Class on-ADHD & Class control \\
+      \midrule
+      Number of patients & 28 & 17 & 22 \\
+      Age, mean (SD) & 10.2 (1.2) & 10.3 (1.3) & 11.1 (1.1) \\
+      IQ, mean (SD) & 99.1 (11.0) & 100.6 (12.0) & 105.0 (7.1) \\
+      Female, \% & 17.9 & 17.6 & 18.2 \\
+      \bottomrule
+    \end{tabular}
+  }
+\end{table}
+
+The features have also been engineered from the raw data and were optimized several times. Table~\ref{tab:eda} shows descriptive feature statistics for the initially selected features. Further optimization strategies on the features are elucidated in more detail in Section~\ref{sec:methods}. The descriptive feature statistics show that the means and standard deviations of the extracted features are very similar across the two classes. This suggests that the individual features capture only limited differences between the classes, potentially making them difficult to distinguish and negatively affecting classification performance. Furthermore, the raw data contain the highest proportion of missing values in the Y-coordinates of the gaze position (18.9\%). This is also reflected in the y sd feature, which has the highest proportion of missing values among all extracted features (9.94\%).
+
+\begin{table}[H]
+  \centering
+  \caption{Descriptive statistics for the initially engineered features.}
+  \label{tab:eda}
+  \resizebox{\columnwidth}{!}{
+    \begin{tabular}{lrrrr}
+      \toprule
+      Feature & Class 0, mean (SD) & Class 1, mean (SD) & Missing values [\%] \\
+      \midrule
+      pupil mean & -0.195 (0.913) & -0.150 (0.922) & 4.17 \\
+      pupil slope & -0.258 (2.238) & -0.179 (2.269) & 4.5 \\
+      missing data & 0.082 (0.224) & 0.107 (0.258) & 0 \\
+      blink count & 0.544 (0.643) & 0.552 (0.656) & 0 \\
+      X sd & 19.74 (60.92) & 21.09 (64.47) & 4.17 \\
+      Y sd & 21.95 (56.57) & 21.28 (48.15) & 9.94 \\
+      \bottomrule
+    \end{tabular}
+  }
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.8\columnwidth]{figures_report/pca_initial_features.png}
+  \caption{PCA projection of the extracted initial features.}
+  \label{fig:pca_initial}
+\end{figure}
+
+The PCA projection further supports these observations, as the two classes show substantial overlap in the reduced feature space, with no clearly distinguishable clusters (see \cref{fig:pca_initial}). This suggests limited separability between the classes based on the extracted features.
+
+The training-test split accounted for participant IDs to prevent data leakage. When multiple trials were available for a participant, all trials were assigned to the same subset to ensure that data from the same participant did not appear in both the training and test sets. For participant-specific models, the split was instead performed at the task level, with a subset of tasks held out for testing.
